@@ -50,11 +50,15 @@ export class AuthController {
       return { token: this.sign(user), user };
     }
     if (result.reject && result.reject !== "empty" && result.reject !== "parse") {
-      // Причина отказа — в журнал: значения полей не пишем.
+      // Причина отказа — в журнал; при несовпадении подписи сохраняем
+      // сам initData (владельческий лог отладки; hash — не секрет).
       this.logger.warn(
         `initData отвергнут: ${result.reject}, поля=[${result.debug?.keys.join(",")}], ` +
           `auth_date=${result.debug?.authDate}, возраст=${result.debug?.ageSec}с`,
       );
+      if (result.reject === "hash-mismatch" && rawInitData.length < 4096) {
+        this.logger.warn(`initData-отладка: ${rawInitData}`);
+      }
     } else {
       this.logger.warn(`initData отвергнут: ${result.reject ?? "no-user"}`);
     }
