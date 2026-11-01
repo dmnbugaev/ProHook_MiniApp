@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { useTelegram } from "@/composables/useTelegram";
 import { useAge } from "@/composables/useAge";
@@ -11,9 +11,10 @@ import BottomNav from "@/components/BottomNav.vue";
 import AgeGate from "@/components/AgeGate.vue";
 
 const route = useRoute();
-const { state: telegramState } = useTelegram();
+const { state: telegramState, openLink } = useTelegram();
 const { confirmed } = useAge();
 const selection = useSelection();
+const authFailed = ref(false);
 
 watch(
   () => telegramState.colorScheme,
@@ -24,22 +25,41 @@ watch(
 );
 
 // Стартовая инициализация: авторизация и метаданные каталога.
-void ensureLogin().catch(() => undefined);
+void ensureLogin().catch(() => {
+  authFailed.value = true;
+});
 void loadMeta();
 
 const showChrome = computed(() => route.name !== undefined);
+
+function openBot(): void {
+  openLink("https://t.me/prohook_app_bot");
+}
 </script>
 
 <template>
   <div class="app-shell">
     <AppHeader v-if="showChrome" />
     <main class="page">
-      <!-- Мгновенная смена экранов: без Transition, чтобы навигация
-           не зависела от requestAnimationFrame в троттляемых webview. -->
-      <RouterView />
+      <!-- Мини-приложение работает только внутри Telegram: вне клиента
+           авторизация initData невозможна (прод без DEV_MODE). -->
+      <div v-if="authFailed && !telegramState.insideTelegram" class="telegram-only">
+        <div class="card">
+          <div class="icon">🤖</div>
+          <h1>Приложение работает в Telegram</h1>
+          <p>
+            Каталог ПроХук открывается внутри Telegram — по кнопке бота
+            @prohook_app_bot.
+          </p>
+          <button class="btn primary block" type="button" @click="openBot">
+            Открыть @prohook_app_bot
+          </button>
+        </div>
+      </div>
+      <RouterView v-else />
     </main>
     <BottomNav
-      v-if="showChrome"
+      v-if="showChrome && !(authFailed && !telegramState.insideTelegram)"
       :selection-count="selection.count.value"
     />
     <AgeGate v-if="!confirmed" />
@@ -51,5 +71,29 @@ const showChrome = computed(() => route.name !== undefined);
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
+}
+.telegram-only {
+  display: flex;
+  justify-content: center;
+  padding-top: 12vh;
+}
+.telegram-only .card {
+  max-width: 360px;
+  width: 100%;
+  text-align: center;
+}
+.telegram-only .icon {
+  font-size: 44px;
+  margin-bottom: var(--space-3);
+}
+.telegram-only h1 {
+  font-size: 20px;
+  margin: 0 0 var(--space-2);
+}
+.telegram-only p {
+  color: var(--tg-hint);
+  font-size: 14px;
+  line-height: 1.55;
+  margin: 0 0 var(--space-4);
 }
 </style>
