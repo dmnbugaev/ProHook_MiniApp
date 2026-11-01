@@ -1,5 +1,43 @@
 # PROHOOK Mini App — Telegram-мини-приложение сети ПроХук
 
+Прод: **https://прохук.рф/app/** (VPS `vapeserver`, systemd-сервис
+`prohook-mini`, nginx location `/app/` рядом с сайтом). Бот
+@prohook_app_bot (вебхук + menu button) открывает приложение; заявки
+уходят сотрудникам ботом сайта @prohook_bunker_site_bot.
+
+## Деплой и CI/CD
+
+Пуш в `main` репозитория `vapeserver:~/repo/prohook-miniapp.git`
+автоматически собирает и обновляет прод (post-receive hook: checkout →
+npm ci → build → restart prohook-mini).
+
+```sh
+git remote add vapeserver ssh://vapeserver/home/admin/repo/prohook-miniapp.git
+git push vapeserver main          # = деплой
+```
+
+Инфраструктура на vapeserver: `/var/www/ProHookMiniApp` (код),
+`/home/admin/repo/prohook-miniapp.git` (bare-репо + hook),
+`/etc/systemd/system/prohook-mini.service` (User=prohook, EnvironmentFile
+`server/.env` — секреты только там, в git не попадают),
+`/etc/nginx/sites-available/prohook` (location `^~ /app/` → 127.0.0.1:3007),
+`/etc/sudoers.d/prohook-mini-deploy` (NOPASSWD только для команд деплоя).
+
+Исходящий Telegram на VPS идёт через штатный SSH-туннель сайта
+(`prohook-telegram-relay`, myserver); входящие обновления ботов —
+вебхуками, от туннеля не зависят. Обновление бота после деплоя:
+
+```sh
+ssh vapeserver
+sudo -u prohook node /var/www/ProHookMiniApp/server/scripts/bot-setup.mjs \
+  https://xn--j1ahceql.xn--p1ai/app
+```
+
+Локальная разработка: `TELEGRAM_POLLING=1` в `server/.env` конфликтует
+с прод-вебхуком бота приложения (409) — для локальных команд бота
+сначала `npm run -w server bot:setup -- --reset` (потом не забудьте
+вернуть вебхук прод-командой выше).
+
 Каталог товаров сети, список для резерва и интеграция с двумя ботами:
 клиентский бот **@prohook_app_bot** открывает приложение, показывает
 акции и ведёт диалог с покупателем, а заявки на резерв приходят

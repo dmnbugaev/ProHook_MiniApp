@@ -80,6 +80,10 @@ export const config = {
   get telegramPolling(): boolean {
     return bool("TELEGRAM_POLLING", false);
   },
+  /** Polling для бота сайта (кнопки заявок); на проде — вебхук. */
+  get staffPolling(): boolean {
+    return bool("TELEGRAM_STAFF_POLLING", false);
+  },
   get initDataTtlHours(): number {
     return int("TELEGRAM_INITDATA_TTL_HOURS", 24);
   },

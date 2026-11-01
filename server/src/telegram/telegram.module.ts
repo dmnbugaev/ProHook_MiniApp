@@ -38,10 +38,12 @@ import { config } from "../config/env";
             allowedUpdates: ["callback_query"],
           }).start();
         }
+        // Prod: кнопки статусов приходят вебхуком /telegram/staff/webhook;
+        // dev (TELEGRAM_STAFF_POLLING=1) — long polling.
         return new TelegramService({
           name: "staff-bot",
           token,
-          polling: true,
+          polling: config.staffPolling,
           allowedUpdates: ["callback_query"],
         }).start();
       },
