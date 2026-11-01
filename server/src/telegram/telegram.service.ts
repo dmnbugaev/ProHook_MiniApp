@@ -61,6 +61,17 @@ export interface SendResult {
 const API_TIMEOUT_MS = 10_000;
 const POLL_TIMEOUT_S = 25;
 const POLL_RETRY_MS = 3000;
+/** Повтор отложенных сообщений (туннель к Telegram бывает нестабилен). */
+const QUEUE_RETRY_MS = 20_000;
+const QUEUE_MAX_ATTEMPTS = 180; // ~1 час попыток
+const QUEUE_MAX_SIZE = 200;
+
+interface QueuedMessage {
+  chatId: number | string;
+  text: string;
+  keyboard?: InlineKeyboardButton[][];
+  attempts: number;
+}
 
 /**
  * Тонкий клиент Telegram Bot API на глобальном fetch — без SDK.
@@ -91,6 +102,7 @@ export class TelegramService implements OnModuleDestroy {
       this.logger.warn("Токен не задан — бот отключён");
       return this;
     }
+    this.startQueue();
     void this.getMe().then((me) => {
       if (me.ok && me.result?.username) {
         this.logger.log(`Подключён бот @${me.result.username}`);
@@ -105,6 +117,7 @@ export class TelegramService implements OnModuleDestroy {
   stop(): void {
     this.pollStopped = true;
     this.pollAbort?.abort();
+    if (this.queueTimer) clearInterval(this.queueTimer);
     this.updates$.complete();
   }
 
@@ -189,12 +202,57 @@ export class TelegramService implements OnModuleDestroy {
         ? { reply_markup: { inline_keyboard: options.keyboard } }
         : {}),
     });
-    if (!result.ok) {
-      this.logger.warn(
-        `sendMessage не доставлен в чат ${chatId}: ${result.description}`,
-      );
+    if (result.ok) return { ok: true };
+    this.logger.warn(
+      `sendMessage не доставлен в чат ${chatId}: ${result.description}`,
+    );
+    // Сетевой сбой — ставим в отложенную очередь: дойдёт, когда канал
+    // до Telegram восстановится (туннель мигает минутами).
+    if (isNetworkFailure(result.description) && this.queue.length < QUEUE_MAX_SIZE) {
+      this.queue.push({ chatId, text, keyboard: options.keyboard, attempts: 0 });
     }
-    return { ok: result.ok, description: result.description };
+    return { ok: false, description: result.description };
+  }
+
+  private readonly queue: QueuedMessage[] = [];
+  private queueTimer: NodeJS.Timeout | null = null;
+
+  private startQueue(): void {
+    if (this.queueTimer) return;
+    const timer = setInterval(() => void this.flushQueue(), QUEUE_RETRY_MS);
+    timer.unref?.();
+    this.queueTimer = timer;
+  }
+
+  private async flushQueue(): Promise<void> {
+    const pending = [...this.queue];
+    if (pending.length === 0) return;
+    for (const message of pending) {
+      const index = this.queue.indexOf(message);
+      if (index < 0) continue;
+      message.attempts += 1;
+      if (message.attempts > QUEUE_MAX_ATTEMPTS) {
+        this.queue.splice(index, 1);
+        continue;
+      }
+      const result = await this.call<true>("sendMessage", {
+        chat_id: message.chatId,
+        text: message.text,
+        link_preview_options: { is_disabled: true },
+        ...(message.keyboard
+          ? { reply_markup: { inline_keyboard: message.keyboard } }
+          : {}),
+      });
+      if (result.ok || !isNetworkFailure(result.description)) {
+        // Доставлено (или уже неактуально — чат удалён и т.п.).
+        this.queue.splice(index, 1);
+        if (result.ok) {
+          this.logger.log(
+            `Отложенное сообщение доставлено в чат ${message.chatId} (попытка ${message.attempts})`,
+          );
+        }
+      }
+    }
   }
 
   async answerCallbackQuery(
