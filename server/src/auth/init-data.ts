@@ -36,22 +36,33 @@ export function parseInitData(
   const receivedHash = params.get("hash");
   if (!receivedHash || !/^[a-f0-9]{64}$/i.test(receivedHash)) return null;
 
-  // По алгоритму Telegram из data-check-string исключается ТОЛЬКО hash
-  // (поле signature остаётся в строке — иначе подпись не сойдётся).
-  params.delete("hash");
-  const dataCheckString = [...params.entries()]
+  // По документации Telegram в data-check-string остаётся всё, кроме
+  // hash (включая signature). На практике встречаются оба варианта —
+  // принимаем каждый, оба остаются полноценной HMAC-проверкой секрета.
+  const fields = [...params.entries()];
+  const checkWithSignature = fields
+    .filter(([key]) => key !== "hash")
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([key, value]) => `${key}=${value}`)
+    .join("\n");
+  const checkWithoutSignature = fields
+    .filter(([key]) => key !== "hash" && key !== "signature")
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(([key, value]) => `${key}=${value}`)
     .join("\n");
 
   const secret = createHmac("sha256", botToken).update("WebAppData").digest();
-  const computed = createHmac("sha256", secret)
-    .update(dataCheckString)
-    .digest("hex");
-
-  const a = Buffer.from(computed, "hex");
-  const b = Buffer.from(receivedHash.toLowerCase(), "hex");
-  if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+  const verified = [checkWithSignature, checkWithoutSignature].some(
+    (checkString) => {
+      const computed = createHmac("sha256", secret)
+        .update(checkString)
+        .digest("hex");
+      const a = Buffer.from(computed, "hex");
+      const b = Buffer.from(receivedHash.toLowerCase(), "hex");
+      return a.length === b.length && timingSafeEqual(a, b);
+    },
+  );
+  if (!verified) return null;
 
   const authDate = Number(params.get("auth_date") ?? 0);
   if (!Number.isFinite(authDate) || authDate <= 0) return null;

@@ -35,6 +35,10 @@ const showChrome = computed(() => route.name !== undefined);
 function openBot(): void {
   openLink("https://t.me/prohook_app_bot");
 }
+
+function reload(): void {
+  window.location.reload();
+}
 </script>
 
 <template>
@@ -53,6 +57,20 @@ function openBot(): void {
           </p>
           <button class="btn primary block" type="button" @click="openBot">
             Открыть @prohook_app_bot
+          </button>
+        </div>
+      </div>
+      <!-- Внутри Telegram, но авторизация не прошла — предлагаем повтор. -->
+      <div v-else-if="authFailed" class="telegram-only">
+        <div class="card">
+          <div class="icon">😔</div>
+          <h1>Не удалось войти</h1>
+          <p>
+            Telegram не передал данные сессии. Закройте и откройте
+            приложение снова — обычно этого достаточно.
+          </p>
+          <button class="btn primary block" type="button" @click="reload">
+            Попробовать снова
           </button>
         </div>
       </div>

@@ -19,8 +19,16 @@ const state = reactive({
 
 let tg: TgWebApp | undefined;
 
-const SDK_URL = "https://telegram.org/js/telegram-web-app.js";
-const SDK_TIMEOUT_MS = 4000;
+const SDK_TIMEOUT_MS = 5000;
+/**
+ * SDK грузится с нашего домена (client/public) — в сетях, где
+ * telegram.org заблокирован, CDN-скрипт в webview не загружается и
+ * приложение «не видит» Telegram. Официальный CDN — запасной путь.
+ */
+const SDK_SOURCES = [
+  `${import.meta.env.BASE_URL}telegram-web-app.js`,
+  "https://telegram.org/js/telegram-web-app.js",
+];
 
 /** Загружает SDK Telegram; null при недоступности (браузерный режим). */
 function loadSdk(): Promise<TgWebApp | null> {
@@ -29,21 +37,35 @@ function loadSdk(): Promise<TgWebApp | null> {
       resolve(window.Telegram.WebApp);
       return;
     }
-    const timer = setTimeout(() => resolve(null), SDK_TIMEOUT_MS);
+    let index = 0;
     const finish = () => {
       clearTimeout(timer);
       resolve(window.Telegram?.WebApp ?? null);
     };
-    const existing = document.querySelector<HTMLScriptElement>(
-      `script[src="${SDK_URL}"]`,
-    );
-    const script = existing ?? document.createElement("script");
-    script.addEventListener("load", finish, { once: true });
-    script.addEventListener("error", finish, { once: true });
-    if (!existing) {
-      script.src = SDK_URL;
-      document.head.appendChild(script);
-    }
+    const timer = setTimeout(() => resolve(window.Telegram?.WebApp ?? null), SDK_TIMEOUT_MS * SDK_SOURCES.length);
+    const tryNext = () => {
+      if (index >= SDK_SOURCES.length) {
+        finish();
+        return;
+      }
+      const src = SDK_SOURCES[index++];
+      const script = document.querySelector<HTMLScriptElement>(
+        `script[data-tg-sdk="${src}"]`,
+      );
+      if (script) {
+        // Уже загружался — ждём событие от существующего тега.
+        script.addEventListener("load", finish, { once: true });
+        script.addEventListener("error", tryNext, { once: true });
+        return;
+      }
+      const element = document.createElement("script");
+      element.src = src;
+      element.dataset.tgSdk = src;
+      element.addEventListener("load", finish, { once: true });
+      element.addEventListener("error", tryNext, { once: true });
+      document.head.appendChild(element);
+    };
+    tryNext();
   });
 }
 
