@@ -36,8 +36,9 @@ export function parseInitData(
   const receivedHash = params.get("hash");
   if (!receivedHash || !/^[a-f0-9]{64}$/i.test(receivedHash)) return null;
 
+  // По алгоритму Telegram из data-check-string исключается ТОЛЬКО hash
+  // (поле signature остаётся в строке — иначе подпись не сойдётся).
   params.delete("hash");
-  params.delete("signature");
   const dataCheckString = [...params.entries()]
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(([key, value]) => `${key}=${value}`)
