@@ -63,34 +63,49 @@ export function parseInitData(
     ageSec: 0,
   };
 
+  // Второй способ декодирования: '+' — литеральный символ (base64
+  // signature содержит плюсы; часть клиентов шлёт их без кодирования,
+  // а form-декодер превращает их в пробелы и ломает подпись).
+  const literalFields: [string, string][] = [];
+  for (const pair of initData.split("&")) {
+    const eq = pair.indexOf("=");
+    if (eq <= 0) continue;
+    const key = safeDecode(pair.slice(0, eq));
+    if (key === "hash") continue;
+    literalFields.push([key, safeDecode(pair.slice(eq + 1))]);
+  }
+
   const sortFields = (list: [string, string][]) =>
     [...list]
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
       .map(([key, value]) => `${key}=${value}`)
       .join("\n");
-  const checkWithSignature = sortFields(
-    fields.filter(([key]) => key !== "hash"),
-  );
-  const checkWithoutSignature = sortFields(
-    fields.filter(([key]) => key !== "hash" && key !== "signature"),
-  );
 
   const secret = createHmac("sha256", botToken).update("WebAppData").digest();
-  const verified = [checkWithSignature, checkWithoutSignature].some(
-    (checkString) => {
-      const computed = createHmac("sha256", secret)
-        .update(checkString)
-        .digest("hex");
-      const a = Buffer.from(computed, "hex");
-      const b = Buffer.from(receivedHash.toLowerCase(), "hex");
-      return a.length === b.length && timingSafeEqual(a, b);
-    },
-  );
+  const verify = (checkString: string): boolean => {
+    const computed = createHmac("sha256", secret)
+      .update(checkString)
+      .digest("hex");
+    const a = Buffer.from(computed, "hex");
+    const b = Buffer.from(receivedHash.toLowerCase(), "hex");
+    return a.length === b.length && timingSafeEqual(a, b);
+  };
+
+  const verified = [
+    // form-декодирование ('+' → пробел), с signature и без
+    sortFields(fields.filter(([key]) => key !== "hash")),
+    sortFields(fields.filter(([key]) => key !== "hash" && key !== "signature")),
+    // литеральный '+', с signature и без
+    sortFields(literalFields),
+    sortFields(literalFields.filter(([key]) => key !== "signature")),
+  ].some(verify);
   if (!verified) {
     return { data: null, reject: "hash-mismatch", debug };
   }
 
-  const authDate = Number(params.get("auth_date") ?? 0);
+  const authDate = Number(
+    literalFields.find(([key]) => key === "auth_date")?.[1] ?? 0,
+  );
   if (!Number.isFinite(authDate) || authDate <= 0) {
     return { data: null, reject: "bad-auth-date", debug };
   }
@@ -101,7 +116,7 @@ export function parseInitData(
   }
 
   let user: TelegramWebAppUser | null = null;
-  const rawUser = params.get("user");
+  const rawUser = literalFields.find(([key]) => key === "user")?.[1];
   if (rawUser) {
     try {
       const parsed = JSON.parse(rawUser) as TelegramWebAppUser;
@@ -110,5 +125,21 @@ export function parseInitData(
       user = null;
     }
   }
-  return { data: { user, authDate, queryId: params.get("query_id") }, debug };
+  return {
+    data: {
+      user,
+      authDate,
+      queryId: literalFields.find(([key]) => key === "query_id")?.[1] ?? null,
+    },
+    debug,
+  };
+}
+
+/** decodeURIComponent без превращения '+' в пробел; мусор не бросает. */
+function safeDecode(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
 }
