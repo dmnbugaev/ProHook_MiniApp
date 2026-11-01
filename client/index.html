@@ -8,6 +8,10 @@
     />
     <title>ПроХук — каталог и резерв</title>
     <meta name="theme-color" content="#ffffff" />
+    <!-- SDK Telegram с нашего домена, синхронно: часть клиентов передаёт
+         initData через #tgWebAppData только при «канонической» загрузке
+         скрипта, а telegram.org в сетях РФ заблокирован. -->
+    <script src="%BASE_URL%telegram-web-app.js"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link

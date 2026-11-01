@@ -33,16 +33,21 @@ const SDK_SOURCES = [
 /** Загружает SDK Telegram; null при недоступности (браузерный режим). */
 function loadSdk(): Promise<TgWebApp | null> {
   return new Promise((resolve) => {
+    // Канонический путь: синхронный <script> в <head> (index.html).
     if (window.Telegram?.WebApp) {
       resolve(window.Telegram.WebApp);
       return;
     }
+    // Запасной: асинхронная догрузка (если синхронный тег не сработал).
     let index = 0;
     const finish = () => {
       clearTimeout(timer);
       resolve(window.Telegram?.WebApp ?? null);
     };
-    const timer = setTimeout(() => resolve(window.Telegram?.WebApp ?? null), SDK_TIMEOUT_MS * SDK_SOURCES.length);
+    const timer = setTimeout(
+      () => resolve(window.Telegram?.WebApp ?? null),
+      SDK_TIMEOUT_MS * SDK_SOURCES.length,
+    );
     const tryNext = () => {
       if (index >= SDK_SOURCES.length) {
         finish();

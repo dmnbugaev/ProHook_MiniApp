@@ -61,16 +61,21 @@ async function main() {
     console.log(`${method}:`, result.ok ? "ок" : result.description);
   }
 
-  const url = (args.find((arg) => arg.startsWith("http")) ?? WEBAPP_URL).replace(/\/$/, "");
+  const url = (
+    args.find((arg) => arg.startsWith("http")) ?? WEBAPP_URL
+  ).replace(/\/$/, "");
   if (!url) {
     console.log("WEBAPP_URL не задан — menu button и вебхук пропущены");
     return;
   }
 
+  // Кнопка — URL со слэшем: мини-приложение должно открываться без
+  // редиректа (301 обрушивает передачу initData у части клиентов).
+  const appUrl = `${url}/`;
   const menu = await api("setChatMenuButton", {
-    menu_button: { type: "web_app", text: "🛍 Каталог ПроХук", web_app: { url } },
+    menu_button: { type: "web_app", text: "🛍 Каталог ПроХук", web_app: { url: appUrl } },
   });
-  console.log("Menu button:", menu.ok ? "ок" : menu.description);
+  console.log("Menu button:", menu.ok ? appUrl : menu.description);
 
   if (args.includes("--profile")) {
     console.log("Вебхук не менялся (--profile).");
