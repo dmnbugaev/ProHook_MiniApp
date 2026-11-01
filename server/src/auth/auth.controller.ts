@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Logger,
   Post,
   UnauthorizedException,
   UseGuards,
@@ -18,6 +19,8 @@ interface TelegramAuthBody {
 
 @Controller("api/auth")
 export class AuthController {
+  private readonly logger = new Logger("Auth");
+
   constructor(private readonly jwt: JwtService) {}
 
   /**
@@ -31,20 +34,29 @@ export class AuthController {
     user: AuthenticatedUser;
   } {
     const rawInitData = String(body?.initData ?? "");
-    const parsed = parseInitData(
+    const result = parseInitData(
       rawInitData,
       config.telegramBotToken,
       config.initDataTtlHours,
     );
-    if (parsed?.user) {
+    if (result.data?.user) {
       const user: AuthenticatedUser = {
-        telegramId: parsed.user.id,
-        firstName: parsed.user.first_name,
-        lastName: parsed.user.last_name,
-        username: parsed.user.username,
-        photoUrl: parsed.user.photo_url,
+        telegramId: result.data.user.id,
+        firstName: result.data.user.first_name,
+        lastName: result.data.user.last_name,
+        username: result.data.user.username,
+        photoUrl: result.data.user.photo_url,
       };
       return { token: this.sign(user), user };
+    }
+    if (result.reject && result.reject !== "empty" && result.reject !== "parse") {
+      // Причина отказа — в журнал: значения полей не пишем.
+      this.logger.warn(
+        `initData отвергнут: ${result.reject}, поля=[${result.debug?.keys.join(",")}], ` +
+          `auth_date=${result.debug?.authDate}, возраст=${result.debug?.ageSec}с`,
+      );
+    } else {
+      this.logger.warn(`initData отвергнут: ${result.reject ?? "no-user"}`);
     }
     if (config.devMode && !rawInitData.trim()) {
       const user: AuthenticatedUser = {
