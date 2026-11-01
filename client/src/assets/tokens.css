@@ -1,0 +1,37 @@
+/* Дизайн-токены PROHOOK (из утверждённой дизайн-системы сайта) +
+   переменные темы Telegram, которые клиент подставляет автоматически. */
+:root {
+  --brand-accent: #fffe00;
+  --brand-accent-soft: #f6f500;
+  --brand-ink: #000;
+
+  --font-family: "Golos Text Variable", "Golos Text", -apple-system,
+    BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+
+  --radius-control: 8px;
+  --radius-card: 12px;
+  --radius-sheet: 16px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+
+  --duration-fast: 160ms;
+
+  /* Тема Telegram (в браузере — светлые значения по умолчанию). */
+  --tg-bg: var(--tg-theme-bg-color, #ffffff);
+  --tg-bg-secondary: var(--tg-theme-secondary-bg-color, #f2f2f7);
+  --tg-text: var(--tg-theme-text-color, #000000);
+  --tg-hint: var(--tg-theme-hint-color, #6b6b76);
+  --tg-link: var(--tg-theme-link-color, #2481cc);
+  --tg-separator: var(--tg-theme-separator-color, #d9d9de);
+  --tg-button: var(--tg-theme-button-color, #1c1c1e);
+  --tg-button-text: var(--tg-theme-button-text-color, #ffffff);
+  --tg-section: var(--tg-theme-section-bg-color, #ffffff);
+}
+
+:root.dark {
+  --brand-ink: #ffffff;
+}

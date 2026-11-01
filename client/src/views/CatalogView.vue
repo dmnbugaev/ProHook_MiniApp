@@ -1,0 +1,291 @@
+<script setup lang="ts">
+import { computed, onMounted, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
+import { api } from "@/api/client";
+import type { ProductsPageDto } from "@/lib/types";
+import { useCatalog } from "@/composables/useCatalog";
+import { useTelegram } from "@/composables/useTelegram";
+import ProductCard from "@/components/ProductCard.vue";
+
+const props = defineProps<{ categorySlug?: string }>();
+
+const route = useRoute();
+const router = useRouter();
+const catalog = useCatalog();
+const { backButton, haptic } = useTelegram();
+
+const q = ref(String(route.query.q ?? ""));
+const sort = ref<"popular" | "price-asc" | "price-desc" | "name">("popular");
+
+const items = ref<ProductsPageDto["items"]>([]);
+const total = ref(0);
+const page = ref(1);
+const pageCount = ref(1);
+const loading = ref(false);
+const loadingMore = ref(false);
+const error = ref<string | null>(null);
+
+const activeCategory = computed(() =>
+  props.categorySlug
+    ? (catalog.meta.value?.categories ?? []).find(
+        (category) => category.slug === props.categorySlug,
+      ) ?? null
+    : null,
+);
+
+const childCategories = computed(() => {
+  if (!activeCategory.value) return catalog.topCategories.value;
+  return catalog.childrenByParent.value.get(activeCategory.value.id) ?? [];
+});
+
+const heading = computed(() => {
+  if (q.value.trim()) return `Поиск: ${q.value.trim()}`;
+  return activeCategory.value?.name ?? "Каталог";
+});
+
+const SORT_LABELS: Record<string, string> = {
+  popular: "Популярные",
+  "price-asc": "Сначала дешёвые",
+  "price-desc": "Сначала дорогие",
+  name: "По названию",
+};
+
+async function fetchPage(nextPage: number, append: boolean): Promise<void> {
+  if (append) loadingMore.value = true;
+  else loading.value = true;
+  error.value = null;
+  try {
+    const params = new URLSearchParams();
+    if (q.value.trim()) params.set("q", q.value.trim());
+    if (props.categorySlug) params.set("category", props.categorySlug);
+    if (catalog.storeId.value) params.set("storeId", catalog.storeId.value);
+    if (sort.value !== "popular") params.set("sort", sort.value);
+    params.set("page", String(nextPage));
+    params.set("limit", "20");
+    const response = await api<ProductsPageDto>(`/api/products?${params}`);
+    if (append) items.value.push(...response.items);
+    else items.value = response.items;
+    total.value = response.total;
+    page.value = response.page;
+    pageCount.value = response.pageCount;
+  } catch (caught) {
+    error.value = caught instanceof Error ? caught.message : "Не удалось загрузить товары";
+  } finally {
+    loading.value = false;
+    loadingMore.value = false;
+  }
+}
+
+function reload(): void {
+  void fetchPage(1, false);
+}
+
+watch(
+  () => [props.categorySlug, catalog.storeId.value, sort.value],
+  () => {
+    if (catalog.metaLoading.value) return;
+    reload();
+  },
+);
+
+watch(
+  q,
+  (value, previous, onCleanup) => {
+    if (value === previous) return;
+    const timer = setTimeout(reload, 350);
+    onCleanup(() => clearTimeout(timer));
+  },
+);
+
+watch(
+  () => route.query.q,
+  (value) => {
+    q.value = String(value ?? "");
+  },
+  { immediate: true },
+);
+
+onMounted(async () => {
+  await catalog.loadMeta();
+  reload();
+  if (backButton) {
+    backButton.show();
+    backButton.onClick(() => router.back());
+  }
+});
+
+function loadMore(): void {
+  haptic("light");
+  void fetchPage(page.value + 1, true);
+}
+
+function openCategory(slug?: string): void {
+  haptic("light");
+  if (slug) router.push(`/catalog/${slug}`);
+  else router.push("/catalog");
+}
+</script>
+
+<template>
+  <div>
+    <div class="toolbar">
+      <h1 class="heading">{{ heading }}</h1>
+    </div>
+
+    <form class="search" @submit.prevent="reload">
+      <input
+        v-model="q"
+        type="search"
+        placeholder="Поиск: название, бренд, артикул…"
+        enterkeyhint="search"
+      />
+    </form>
+
+    <div class="chip-row">
+      <button
+        v-if="activeCategory"
+        type="button"
+        class="chip"
+        @click="openCategory(undefined)"
+      >
+        ← Все категории
+      </button>
+      <button
+        v-for="category in childCategories"
+        :key="category.id"
+        type="button"
+        class="chip"
+        :class="{ active: activeCategory?.id === category.id }"
+        @click="openCategory(category.slug)"
+      >
+        {{ category.name }}
+        <span class="chip-count">{{ category.productCount }}</span>
+      </button>
+    </div>
+
+    <div class="meta-row">
+      <span class="hint-text">
+        {{ total > 0 ? `${total.toLocaleString("ru-RU")} товаров` : "" }}
+        {{
+          catalog.selectedStore.value
+            ? `· ${catalog.selectedStore.value.name}`
+            : "· цены всех магазинов"
+        }}
+      </span>
+      <select v-model="sort" class="sort" :aria-label="'Сортировка'">
+        <option v-for="(label, value) in SORT_LABELS" :key="value" :value="value">
+          {{ label }}
+        </option>
+      </select>
+    </div>
+
+    <p v-if="error" class="hint-text error">{{ error }}</p>
+
+    <div v-if="loading" class="list-skeleton">
+      <span v-for="index in 6" :key="index" class="skeleton" />
+    </div>
+
+    <template v-else>
+      <div v-if="items.length === 0" class="empty-state">
+        <div class="icon">🔍</div>
+        <p v-if="q">По запросу «{{ q }}» ничего не нашлось.</p>
+        <p v-else>В этой категории пока нет товаров.</p>
+        <button class="btn quiet small" type="button" @click="openCategory(undefined)">
+          Все категории
+        </button>
+      </div>
+
+      <div v-else class="list">
+        <ProductCard
+          v-for="product in items"
+          :key="product.id"
+          :product="product"
+        />
+      </div>
+
+      <button
+        v-if="page < pageCount"
+        class="btn quiet block load-more"
+        type="button"
+        :disabled="loadingMore"
+        @click="loadMore"
+      >
+        {{ loadingMore ? "Загружаю…" : `Показать ещё (${(pageCount - page) * 20})` }}
+      </button>
+    </template>
+  </div>
+</template>
+
+<style scoped>
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding-top: var(--space-2);
+}
+.heading {
+  font-size: 22px;
+  font-weight: 900;
+  margin: 0;
+  letter-spacing: -0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin: var(--space-2) 0 var(--space-3);
+}
+.search {
+  margin: var(--space-3) 0;
+}
+.search input {
+  width: 100%;
+  font-family: inherit;
+  font-size: 16px;
+  color: var(--tg-text);
+  background: var(--tg-bg-secondary);
+  border: 1.5px solid transparent;
+  border-radius: var(--radius-control);
+  padding: 12px 16px;
+  outline: none;
+}
+.search input:focus {
+  border-color: var(--brand-accent-soft);
+}
+.chip-count {
+  opacity: 0.55;
+  margin-left: 4px;
+  font-size: 12px;
+}
+.sort {
+  font-family: inherit;
+  font-size: 13px;
+  color: var(--tg-text);
+  background: var(--tg-bg-secondary);
+  border: none;
+  border-radius: var(--radius-control);
+  padding: 8px 10px;
+  outline: none;
+}
+.error {
+  color: #ff3b30;
+}
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.list-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.load-more {
+  margin-top: var(--space-4);
+}
+</style>

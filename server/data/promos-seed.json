@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "promos": [
+    {
+      "id": "ba47fae0-b857-409a-aa55-1b34b8d18050",
+      "title": "Тестовая новинка №3: ароматы месяца",
+      "text": "Третья демо-карточка — цикл карусели начинается заново.",
+      "badge": "ТЕСТ",
+      "accent": "yellow",
+      "ctaLabel": null,
+      "ctaHref": "/catalog",
+      "mediaFile": null,
+      "status": "active",
+      "order": -3,
+      "createdAt": "2026-10-20T15:14:34.076Z"
+    },
+    {
+      "id": "e984ab31-33bc-455a-b2aa-f4e67e94d99e",
+      "title": "Тест бота",
+      "text": "",
+      "badge": null,
+      "accent": null,
+      "ctaLabel": null,
+      "ctaHref": null,
+      "mediaFile": "7eba8570-b752-4ef5-936e-289421cdaa0d.jpg",
+      "status": "active",
+      "order": -4,
+      "createdAt": "2026-10-20T21:50:58.849Z"
+    },
+    {
+      "id": "d7080bc0-ee80-45c9-ae44-de59354f9821",
+      "title": "Тест бота",
+      "text": "Бла бла бла",
+      "badge": null,
+      "accent": null,
+      "ctaLabel": null,
+      "ctaHref": null,
+      "mediaFile": "ed8f85a8-9a23-4c99-9eff-be3363ac60de.jpg",
+      "status": "active",
+      "order": -5,
+      "createdAt": "2026-10-20T21:52:21.682Z"
+    }
+  ]
+}

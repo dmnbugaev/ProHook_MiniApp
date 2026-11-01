@@ -1,0 +1,343 @@
+import { Injectable, Logger, OnModuleInit } from "@nestjs/common";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { matchesQuery, normalizeText, queryVariants } from "./search";
+import type {
+  Availability,
+  CatalogMeta,
+  CatalogQuery,
+  CatalogSort,
+  ProductDetail,
+  ProductListItem,
+  SeedCategory,
+  SeedFile,
+  SeedProduct,
+  SeedStore,
+} from "./catalog.types";
+
+const SEED_PATH = resolve(process.cwd(), "data/catalog-seed.json");
+const DEFAULT_LIMIT = 20;
+const MAX_LIMIT = 50;
+const AVAILABLE_SET: ReadonlySet<Availability> = new Set([
+  "plenty",
+  "available",
+  "low",
+] as Availability[]);
+const AVAILABILITY_RANK: Record<Availability, number> = {
+  plenty: 5,
+  available: 4,
+  low: 3,
+  unknown: 2,
+  unavailable: 1,
+};
+
+interface PreparedProduct {
+  product: SeedProduct;
+  haystack: string;
+  minPrice: number | null;
+  bestAvailability: Availability;
+  availableStoresCount: number;
+}
+
+/**
+ * Каталог на основе снимка МойСклад, подготовленного скриптом
+ * sync-catalog.mjs из данных сайта ПроХук. Загружается один раз при
+ * старте; изображения намеренно не публикуются (юридическое правило
+ * сайта: фотографии ассортимента 18+ только после проверки возраста).
+ */
+@Injectable()
+export class CatalogService implements OnModuleInit {
+  private readonly logger = new Logger(CatalogService.name);
+  private seed: SeedFile | null = null;
+  private prepared: PreparedProduct[] = [];
+  private readonly bySlug = new Map<string, PreparedProduct>();
+  private readonly byId = new Map<string, PreparedProduct>();
+  private readonly categoriesById = new Map<string, SeedCategory>();
+  private readonly categoriesBySlug = new Map<string, SeedCategory>();
+  private readonly childrenOf = new Map<string, string[]>();
+  private readonly descendantsCache = new Map<string, Set<string>>();
+  private readonly storeIds = new Set<string>();
+
+  onModuleInit(): void {
+    if (!existsSync(SEED_PATH)) {
+      this.logger.error(
+        `Не найден ${SEED_PATH}. Выполните: npm run -w server sync:catalog`,
+      );
+      return;
+    }
+    const started = Date.now();
+    this.seed = JSON.parse(readFileSync(SEED_PATH, "utf8")) as SeedFile;
+    for (const category of this.seed.categories) {
+      this.categoriesById.set(category.id, category);
+      this.categoriesBySlug.set(category.slug, category);
+      if (category.parentId) {
+        const list = this.childrenOf.get(category.parentId) ?? [];
+        list.push(category.id);
+        this.childrenOf.set(category.parentId, list);
+      }
+    }
+    for (const store of this.seed.stores) this.storeIds.add(store.id);
+    this.prepared = this.seed.products.map((product) => {
+      const offers = product.offers ?? [];
+      const positive = offers.filter((offer) => offer.price > 0);
+      const bestAvailability = offers.reduce<Availability>(
+        (best, offer) =>
+          AVAILABILITY_RANK[offer.availability] > AVAILABILITY_RANK[best]
+            ? offer.availability
+            : best,
+        "unknown",
+      );
+      const prepared: PreparedProduct = {
+        product,
+        haystack: normalizeText(
+          [product.name, product.sku, product.categoryName ?? ""].join(" "),
+        ),
+        minPrice:
+          positive.length > 0
+            ? Math.min(...positive.map((offer) => offer.price))
+            : null,
+        bestAvailability,
+        availableStoresCount: offers.filter((offer) =>
+          AVAILABLE_SET.has(offer.availability),
+        ).length,
+      };
+      this.bySlug.set(product.slug, prepared);
+      this.byId.set(product.id, prepared);
+      return prepared;
+    });
+    this.logger.log(
+      `Каталог загружен: ${this.prepared.length} товаров, ` +
+        `${this.seed.categories.length} категорий, ` +
+        `${this.seed.stores.length} магазинов (${Date.now() - started} мс)`,
+    );
+  }
+
+  meta(): CatalogMeta {
+    const emptyContent = {
+      contacts: {
+        phone: "",
+        phoneHref: "",
+        email: "",
+        vk: "",
+        telegram: "",
+        hours: "",
+      },
+      seller: { legalName: "", shortName: "", inn: "", ogrnip: "" },
+    };
+    return {
+      cities: this.seed?.cities ?? [],
+      stores: this.seed?.stores ?? [],
+      categories: this.seed?.categories ?? [],
+      updatedAt: this.seed?.updatedAt ?? new Date(0).toISOString(),
+      productsTotal: this.prepared.length,
+      content: this.seed?.content ?? emptyContent,
+    };
+  }
+
+  storeExists(storeId: string): boolean {
+    return this.storeIds.has(storeId);
+  }
+
+  findStore(storeId: string): SeedStore | null {
+    return this.seed?.stores.find((store) => store.id === storeId) ?? null;
+  }
+
+  findProductById(productId: string): SeedProduct | null {
+    return this.byId.get(productId)?.product ?? null;
+  }
+
+  /** Категория и все её потомки (родитель включает товары дочерних). */
+  private descendants(categoryId: string): Set<string> {
+    const cached = this.descendantsCache.get(categoryId);
+    if (cached) return cached;
+    const ids = new Set<string>([categoryId]);
+    const queue = [categoryId];
+    while (queue.length > 0) {
+      const current = queue.shift() as string;
+      for (const child of this.childrenOf.get(current) ?? []) {
+        if (!ids.has(child)) {
+          ids.add(child);
+          queue.push(child);
+        }
+      }
+    }
+    this.descendantsCache.set(categoryId, ids);
+    return ids;
+  }
+
+  /** Цена товара: в конкретном магазине или минимальная по сети. */
+  offerForStore(
+    product: SeedProduct,
+    storeId?: string,
+  ): { price: number | null; availability: Availability } {
+    if (storeId) {
+      const offer = product.offers.find((item) => item.storeId === storeId);
+      return {
+        price: offer && offer.price > 0 ? offer.price : null,
+        availability: offer?.availability ?? "unknown",
+      };
+    }
+    const prepared = this.byId.get(product.id);
+    return {
+      price: prepared?.minPrice ?? null,
+      availability: prepared?.bestAvailability ?? "unknown",
+    };
+  }
+
+  query(query: CatalogQuery): {
+    items: ProductListItem[];
+    total: number;
+    page: number;
+    pageCount: number;
+  } {
+    const sort: CatalogSort = query.sort ?? "popular";
+    const page = Math.max(1, Math.floor(query.page ?? 1));
+    const limit = Math.min(
+      MAX_LIMIT,
+      Math.max(1, Math.floor(query.limit ?? DEFAULT_LIMIT)),
+    );
+
+    let categoryIds: Set<string> | null = null;
+    if (query.category) {
+      const category = this.categoriesBySlug.get(query.category);
+      if (!category) {
+        return { items: [], total: 0, page, pageCount: 0 };
+      }
+      categoryIds = this.descendants(category.id);
+    }
+
+    const variants = queryVariants(query.q ?? "");
+    let pool = this.prepared;
+
+    if (categoryIds) {
+      pool = pool.filter((item) => categoryIds?.has(item.product.categoryId));
+    }
+    if (query.q) {
+      pool = pool.filter((item) => matchesQuery(item.haystack, variants));
+    }
+    if (query.availableOnly) {
+      pool = pool.filter((item) => {
+        if (query.storeId) {
+          const offer = item.product.offers.find(
+            (entry) => entry.storeId === query.storeId,
+          );
+          return offer !== undefined && AVAILABLE_SET.has(offer.availability);
+        }
+        return item.availableStoresCount > 0;
+      });
+    } else if (query.storeId) {
+      // В выбранном магазине нулевая цена скрывает товар (правило сайта).
+      pool = pool.filter((item) => {
+        const offer = item.product.offers.find(
+          (entry) => entry.storeId === query.storeId,
+        );
+        return offer !== undefined && offer.price > 0;
+      });
+    }
+
+    const sorted = [...pool].sort((a, b) => {
+      // В первую очередь — то, что есть в наличии: ранг доступности
+      // первичен, выбранная пользователем сортировка применяется внутри
+      // групп наличия.
+      const availabilityDiff = this.availabilityRank(b, query.storeId) -
+        this.availabilityRank(a, query.storeId);
+      if (availabilityDiff !== 0) return availabilityDiff;
+      switch (sort) {
+        case "price-asc":
+        case "price-desc": {
+          const priceA = this.effectivePrice(a, query.storeId);
+          const priceB = this.effectivePrice(b, query.storeId);
+          if (priceA !== priceB) {
+            return sort === "price-asc" ? priceA - priceB : priceB - priceA;
+          }
+          return 0;
+        }
+        case "name":
+          return a.product.name.localeCompare(b.product.name, "ru");
+        case "popular":
+        default:
+          return b.product.publishedAt.localeCompare(a.product.publishedAt);
+      }
+    });
+
+    const total = sorted.length;
+    const pageCount = Math.max(1, Math.ceil(total / limit));
+    const safePage = Math.min(page, pageCount);
+    const slice = sorted.slice((safePage - 1) * limit, safePage * limit);
+    return {
+      items: slice.map((item) => this.toListItem(item.product, query.storeId)),
+      total,
+      page: safePage,
+      pageCount,
+    };
+  }
+
+  detail(slug: string, storeId?: string): ProductDetail | null {
+    const prepared = this.bySlug.get(slug);
+    if (!prepared) return null;
+    const product = prepared.product;
+    const base = this.toListItem(product, storeId);
+    return {
+      ...base,
+      description: product.description,
+      attributes: product.attributes ?? [],
+      offers: product.offers ?? [],
+      availableStoresCount: prepared.availableStoresCount,
+      imageCount: (product.images ?? []).length,
+    };
+  }
+
+  /** Фотография товара по индексу — идентификатор из снимка МойСклад. */
+  productImage(
+    slug: string,
+    index: number,
+  ): { productId: string; imageAlt: string } | null {
+    const prepared = this.bySlug.get(slug);
+    const image = prepared?.product.images?.[index];
+    if (!prepared || !image) return null;
+    return { productId: prepared.product.id, imageAlt: image.alt };
+  }
+
+  private effectivePrice(item: PreparedProduct, storeId?: string): number {
+    if (storeId) {
+      const offer = item.product.offers.find(
+        (entry) => entry.storeId === storeId,
+      );
+      return offer && offer.price > 0 ? offer.price : Number.MAX_SAFE_INTEGER;
+    }
+    return item.minPrice ?? Number.MAX_SAFE_INTEGER;
+  }
+
+  /** Ранг доступности для группировки: доступное — выше в выдаче. */
+  private availabilityRank(item: PreparedProduct, storeId?: string): number {
+    if (storeId) {
+      const offer = item.product.offers.find(
+        (entry) => entry.storeId === storeId,
+      );
+      return offer ? AVAILABILITY_RANK[offer.availability] : 1;
+    }
+    return item.availableStoresCount > 0
+      ? AVAILABILITY_RANK[item.bestAvailability]
+      : 1;
+  }
+
+  private toListItem(
+    product: SeedProduct,
+    storeId?: string,
+  ): ProductListItem {
+    const offer = storeId ? this.offerForStore(product, storeId) : null;
+    const prepared = this.byId.get(product.id);
+    return {
+      id: product.id,
+      slug: product.slug,
+      sku: product.sku,
+      name: product.name,
+      categoryName: product.categoryName,
+      unit: product.unit,
+      agePublic: product.agePublic,
+      minPrice: prepared?.minPrice ?? null,
+      offer,
+      hasImage: (product.images ?? []).length > 0,
+    };
+  }
+}

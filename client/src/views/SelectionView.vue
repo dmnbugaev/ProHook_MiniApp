@@ -1,0 +1,417 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { api, ApiError } from "@/api/client";
+import { useCatalog } from "@/composables/useCatalog";
+import { useSelection, SELECTION_LIMITS } from "@/composables/useSelection";
+import { useTelegram } from "@/composables/useTelegram";
+import { rub } from "@/lib/format";
+import QuantityStepper from "@/components/QuantityStepper.vue";
+import StorePickerSheet from "@/components/StorePickerSheet.vue";
+import { randomUUID } from "@/lib/uuid";
+
+const catalog = useCatalog();
+const selection = useSelection();
+const { tg, mainButton, haptic, hapticNotify, alert } = useTelegram();
+
+const pickerOpen = ref(false);
+const phone = ref("");
+const comment = ref("");
+const consent = ref(false);
+const consentTelegram = ref(false);
+const submitting = ref(false);
+const createdId = ref<string | null>(null);
+const formError = ref<string | null>(null);
+
+onMounted(async () => {
+  await catalog.loadMeta();
+});
+
+onBeforeUnmount(() => {
+  if (mainButton) mainButton.offClick(submit).hide();
+});
+
+const canSubmit = computed(
+  () =>
+    selection.items.value.length > 0 &&
+    Boolean(catalog.storeId.value) &&
+    /^7\d{10}$/.test(normalizedPhone()) &&
+    consent.value &&
+    consentTelegram.value &&
+    !submitting.value,
+);
+
+const totalSum = computed(() => selection.totalSum.value);
+
+// В Telegram вместо нижней навигации — MainButton.
+if (tg?.MainButton) {
+  onMounted(() => {
+    mainButton
+      ?.setParams({ color: "#fffe00", text_color: "#000000", is_active: true })
+      .setText("Отправить заявку")
+      .show()
+      .onClick(submit);
+  });
+}
+
+async function submit(): Promise<void> {
+  if (!canSubmit.value) {
+    const missing: string[] = [];
+    if (selection.items.value.length === 0) missing.push("корзина");
+    if (!catalog.storeId.value) missing.push("магазин");
+    if (!/^7\d{10}$/.test(normalizedPhone())) missing.push("телефон");
+    if (!consent.value || !consentTelegram.value) missing.push("согласия");
+    hapticNotify("error");
+    void alert(`Заполните: ${missing.join(", ")}`);
+    return;
+  }
+  submitting.value = true;
+  formError.value = null;
+  mainButton?.showProgress(false);
+  try {
+    const response = await api<{ ok: true; publicId: string }>(
+      "/api/reservations",
+      {
+        method: "POST",
+        headers: { "Idempotency-Key": randomUUID() },
+        body: JSON.stringify({
+          items: selection.items.value.map((item) => ({
+            productId: item.productId,
+            quantity: item.quantity,
+          })),
+          storeId: catalog.storeId.value,
+          phone: normalizedPhone(),
+          comment: comment.value.trim(),
+          consent: consent.value,
+          consentTelegram: consentTelegram.value,
+        }),
+      },
+    );
+    createdId.value = response.publicId;
+    selection.clear();
+    hapticNotify("success");
+  } catch (caught) {
+    formError.value =
+      caught instanceof ApiError ? caught.message : "Не удалось отправить заявку";
+    hapticNotify("error");
+  } finally {
+    submitting.value = false;
+    mainButton?.hideProgress();
+  }
+}
+
+function normalizedPhone(): string {
+  const digits = phone.value.replace(/\D/g, "");
+  if (digits.length === 11 && digits.startsWith("8")) return `7${digits.slice(1)}`;
+  if (digits.length === 10) return `7${digits}`;
+  return digits;
+}
+
+function onQuantityChange(productId: string, quantity: number): void {
+  haptic("light");
+  selection.setQuantity(productId, quantity);
+}
+</script>
+
+<template>
+  <div>
+    <!-- Успешно созданная заявка -->
+    <div v-if="createdId" class="success card">
+      <div class="success-icon">✅</div>
+      <h1>Заявка {{ createdId }} принята</h1>
+      <p>
+        Мы отправили её в магазин. Бот напишет вам в этот чат, когда резерв
+        будет готов, — статус можно проверить командой
+        <b>/orders</b>.
+      </p>
+      <div class="success-actions">
+        <RouterLink class="btn primary block" to="/catalog">
+          Продолжить подбор
+        </RouterLink>
+      </div>
+    </div>
+
+    <template v-else>
+      <h1 class="title">Корзина</h1>
+
+      <div v-if="selection.items.value.length === 0" class="empty-state">
+        <div class="icon">🛒</div>
+        <p>
+          Корзина пуста. Добавьте товары из каталога кнопкой «+» — и отправьте
+          запрос на резерв в удобный магазин.
+        </p>
+        <RouterLink class="btn primary" to="/catalog">В каталог</RouterLink>
+      </div>
+
+      <template v-else>
+        <div class="items">
+          <div
+            v-for="item in selection.items.value"
+            :key="item.productId"
+            class="item card"
+          >
+            <div class="item-info">
+              <RouterLink :to="`/product/${item.slug}`" class="item-name">
+                {{ item.name }}
+              </RouterLink>
+              <span class="item-meta">
+                {{ rub(item.unitPrice) }}
+                <template v-if="item.unit"> / {{ item.unit }}</template>
+                · арт. {{ item.sku }}
+              </span>
+            </div>
+            <div class="item-controls">
+              <QuantityStepper
+                :quantity="item.quantity"
+                :max="SELECTION_LIMITS.maxItemQuantity"
+                @change="(value) => onQuantityChange(item.productId, value)"
+              />
+              <button
+                class="remove"
+                type="button"
+                aria-label="Убрать"
+                @click="selection.remove(item.productId)"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="totals card">
+          <span>Позиций: {{ selection.count.value }}</span>
+          <span>Товаров: {{ selection.totalQuantity.value }} шт.</span>
+          <span class="sum">Ориентировочно: {{ rub(totalSum) }}</span>
+        </div>
+
+        <div class="section-title">
+          <h2>Магазин получения</h2>
+        </div>
+        <button class="store-select card" type="button" @click="pickerOpen = true">
+          <template v-if="catalog.selectedStore.value">
+            <span class="store-name">{{ catalog.selectedStore.value.name }}</span>
+            <span v-if="catalog.selectedStore.value.address" class="hint-text">
+              {{ catalog.selectedStore.value.address }}
+            </span>
+          </template>
+          <template v-else>
+            <span class="store-name placeholder">Выберите магазин</span>
+            <span class="hint-text">
+              Сервер перепроверит наличие по данным склада
+            </span>
+          </template>
+          <span class="caret">▾</span>
+        </button>
+
+        <div class="section-title">
+          <h2>Контакты</h2>
+        </div>
+        <p class="hint-text account-line">
+          Заявка оформляется на ваш аккаунт Telegram — имя подставится
+          автоматически. Оставьте телефон для связи с магазином.
+        </p>
+        <form class="form" @submit.prevent="submit">
+          <div class="field">
+            <label for="res-phone">Телефон</label>
+            <input
+              id="res-phone"
+              v-model="phone"
+              type="tel"
+              autocomplete="tel"
+              inputmode="tel"
+              placeholder="+7 900 123-45-67"
+            />
+          </div>
+          <div class="field">
+            <label for="res-comment">Комментарий (необязательно)</label>
+            <textarea
+              id="res-comment"
+              v-model="comment"
+              :maxlength="500"
+              placeholder="Например, перезвонить после 18:00"
+            />
+          </div>
+
+          <label class="consent">
+            <input v-model="consent" type="checkbox" />
+            <span>
+              Согласен на обработку персональных данных
+              ({{ catalog.meta.value?.content.seller.shortName || "ИП Гуева К. Э." }}).
+            </span>
+          </label>
+          <label class="consent">
+            <input v-model="consentTelegram" type="checkbox" />
+            <span>
+              Согласен на передачу заявки через Telegram и получение сообщений
+              бота о статусе.
+            </span>
+          </label>
+
+          <p v-if="formError" class="form-error">{{ formError }}</p>
+
+          <button
+            class="btn primary block submit"
+            type="submit"
+            :disabled="!canSubmit"
+          >
+            {{ submitting ? "Отправляю…" : "Отправить заявку" }}
+          </button>
+          <p class="hint-text submit-note">
+            Заявка уходит сотрудникам магазина, а подтверждение и статус — вам
+            в чат с ботом. Это не онлайн-покупка: продажа и проверка возраста —
+            в магазине (18+).
+          </p>
+        </form>
+      </template>
+    </template>
+
+    <StorePickerSheet v-model:open="pickerOpen" />
+  </div>
+</template>
+
+<style scoped>
+.title {
+  font-size: 22px;
+  font-weight: 900;
+  margin: var(--space-2) 0 var(--space-3);
+}
+.items {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 12px 14px;
+}
+.item-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.item-name {
+  font-weight: 600;
+  font-size: 14px;
+  color: inherit;
+  text-decoration: none;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.item-meta {
+  font-size: 12px;
+  color: var(--tg-hint);
+}
+.item-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.remove {
+  width: 32px;
+  height: 32px;
+  border: none;
+  background: transparent;
+  color: var(--tg-hint);
+  font-size: 16px;
+  cursor: pointer;
+}
+.totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  font-size: 14px;
+  color: var(--tg-hint);
+  margin-top: var(--space-3);
+}
+.sum {
+  margin-left: auto;
+  font-weight: 800;
+  color: var(--tg-text);
+}
+.store-select {
+  position: relative;
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-right: 40px;
+}
+.store-name {
+  font-weight: 700;
+}
+.store-name.placeholder {
+  color: var(--tg-link);
+}
+.caret {
+  position: absolute;
+  right: 16px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--tg-hint);
+}
+.account-line {
+  margin: 0 0 var(--space-3);
+}
+.form {
+  margin-top: var(--space-2);
+}
+.consent {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--tg-hint);
+  margin: var(--space-3) 0;
+  cursor: pointer;
+}
+.consent input {
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  accent-color: #000;
+  flex-shrink: 0;
+}
+.form-error {
+  color: #ff3b30;
+  font-size: 14px;
+  margin: var(--space-2) 0;
+}
+.submit {
+  margin-top: var(--space-3);
+}
+.submit-note {
+  margin-top: var(--space-3);
+}
+.success {
+  text-align: center;
+  padding: var(--space-8) var(--space-4);
+  margin-top: var(--space-4);
+}
+.success-icon {
+  font-size: 48px;
+  margin-bottom: var(--space-3);
+}
+.success h1 {
+  font-size: 20px;
+  margin: 0 0 var(--space-3);
+}
+.success p {
+  color: var(--tg-hint);
+  font-size: 14px;
+  line-height: 1.6;
+  margin: 0 0 var(--space-4);
+}
+.success-actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+</style>
