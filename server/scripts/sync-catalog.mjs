@@ -2,12 +2,15 @@
 /**
  * Готовит данные мини-приложения из проекта сайта ПроХук:
  *  - data/catalog-seed.json  — каталог из снимка МойСклад (.cache/moysklad/catalog.json)
+ *    + ПОЛНОЕ дерево категорий из API МойСклад (productfolder): сайт
+ *    включает в снимок только папки с товарами, мини-приложение
+ *    публикует абсолютно все категории (включая пустые);
  *  - data/promos-seed.json   — активные акции из промо-бота сайта
  *  - data/promos-media/      — изображения акций (snapshot: <promoId>.<ext>)
  *
- * Юридические правила сайта сохраняются: изображения товаров не
- * публикуются, свободные описания регулируемых категорий не публикуются,
- * запрещённые и неклассифицированные категории исключаются.
+ * Юридические правила сайта сохраняются: свободные описания
+ * регулируемых категорий не публикуются, запрещённые и
+ * неклассифицированные товары исключаются.
  */
 import {
   existsSync,
@@ -30,6 +33,7 @@ const SNAPSHOT = resolve(WEBROOT, ".cache/moysklad/catalog.json");
 const PROMOS_FILE = resolve(WEBROOT, ".data/promos/promos.json");
 const PROMOS_MEDIA = resolve(WEBROOT, ".data/promos/media");
 const OUT_DIR = resolve(process.cwd(), "data");
+const MS_API = "https://api.moysklad.ru/api/remap/1.2";
 
 // Публикуемые классы — как в shared/legal/classification.ts сайта.
 const PUBLISHABLE = new Set([
@@ -68,7 +72,7 @@ const CONTENT = {
   },
 };
 
-function main() {
+async function main() {
   if (!existsSync(SNAPSHOT)) {
     console.error(`Снимок не найден: ${SNAPSHOT}`);
     console.error("Сначала обновите каталог сайта: npm run catalog:sync (в ProHook_WebSite)");
@@ -129,37 +133,69 @@ function main() {
     });
   }
 
-  // Категории: публикуются АБСОЛЮТНО все из МойСклад — счётчик товаров
-  // пересчитывается, пустые категории остаются в справочнике.
-  const categories = snapshot.meta.categories.map((category) => ({
-    id: category.id,
-    slug: category.slug,
-    name: category.name,
-    parentId: category.parentId ?? undefined,
-    productCount: 0,
-  }));
+  // Категории: АБСОЛЮТНО все папки товаров из МойСклад. Снимок сайта
+  // содержит только папки с товарами — полное дерево добираем напрямую
+  // из API МойСклад (productfolder); при недоступности API используем
+  // категории снимка.
+  const folderById = await fetchAllFolders();
+  const snapshotById = new Map(
+    snapshot.meta.categories.map((category) => [category.id, category]),
+  );
+  const categories = [];
+  const seen = new Set();
+  for (const folder of folderById.values()) {
+    if (seen.has(folder.id)) continue;
+    seen.add(folder.id);
+    const fromSnapshot = snapshotById.get(folder.id);
+    categories.push({
+      id: folder.id,
+      slug: fromSnapshot?.slug ?? folder.id,
+      name: folder.name,
+      parentId: folder.parentId ?? undefined,
+      productCount: 0,
+    });
+  }
+  for (const category of snapshot.meta.categories) {
+    if (seen.has(category.id)) continue;
+    seen.add(category.id);
+    categories.push({
+      id: category.id,
+      slug: category.slug,
+      name: category.name,
+      parentId: category.parentId ?? undefined,
+      productCount: 0,
+    });
+  }
   const ownCount = new Map();
   for (const product of products) {
     ownCount.set(product.categoryId, (ownCount.get(product.categoryId) ?? 0) + 1);
   }
   const childrenOf = new Map();
   for (const category of categories) {
-    if (!category.parentId) continue;
+    if (!category.parentId || !seen.has(category.parentId)) {
+      if (category.parentId && !seen.has(category.parentId)) category.parentId = undefined;
+      if (!category.parentId) continue;
+    }
     const list = childrenOf.get(category.parentId) ?? [];
     list.push(category.id);
     childrenOf.set(category.parentId, list);
   }
-  const totalCount = (id, seen = new Set()) => {
-    if (seen.has(id)) return 0;
-    seen.add(id);
+  const totalCount = (id, guard = new Set()) => {
+    if (guard.has(id)) return 0;
+    guard.add(id);
     let sum = ownCount.get(id) ?? 0;
-    for (const child of childrenOf.get(id) ?? []) sum += totalCount(child, seen);
+    for (const child of childrenOf.get(id) ?? []) sum += totalCount(child, guard);
     return sum;
   };
   const kept = categories.map((category) => ({
     ...category,
     productCount: totalCount(category.id),
   }));
+  const emptyFolders = kept.filter((category) => category.productCount === 0).length;
+  console.log(
+    `Категории: ${kept.length} из МойСклад (${emptyFolders} без товаров), ` +
+      `снимок сайта содержал ${snapshot.meta.categories.length}`,
+  );
 
   mkdirSync(OUT_DIR, { recursive: true });
   const seed = {
@@ -225,6 +261,62 @@ function main() {
     writeFileSync(resolve(OUT_DIR, "promos-seed.json"), JSON.stringify({ version: 1, promos: [] }, null, 2));
     console.log("Создан пустой data/promos-seed.json");
   }
+}
+
+/**
+ * Полное дерево папок товаров из API МойСклад (токен — из .env сайта,
+ * NUXT_MOYSKLAD_TOKEN; переопределение — MOYSKLAD_TOKEN). Возвращает
+ * Map<id, {id, name, parentId?}>; при недоступности API — пустую карту
+ * (категории возьмутся из снимка сайта).
+ */
+async function fetchAllFolders() {
+  const result = new Map();
+  const envPath = resolve(WEBROOT, ".env");
+  let token = process.env.MOYSKLAD_TOKEN?.trim() ?? "";
+  if (!token && existsSync(envPath)) {
+    const match = readFileSync(envPath, "utf8").match(/^NUXT_MOYSKLAD_TOKEN=(.+)$/m);
+    if (match) token = match[1].trim().replace(/^"|"$/g, "");
+  }
+  if (!token) {
+    console.log("Токен МойСклад не найден — категории берутся из снимка сайта");
+    return result;
+  }
+  try {
+    let offset = 0;
+    let total = Infinity;
+    while (offset < total) {
+      const response = await fetch(
+        `${MS_API}/entity/productfolder?limit=100&offset=${offset}`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: "application/json;charset=utf-8",
+          },
+          signal: AbortSignal.timeout(30_000),
+        },
+      );
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const page = await response.json();
+      total = page.meta?.size ?? 0;
+      for (const row of page.rows ?? []) {
+        if (row.archived) continue;
+        const id = String(row.meta.href).split("/").pop();
+        const parentHref = row.productFolder?.meta?.href;
+        result.set(id, {
+          id,
+          name: String(row.name ?? id),
+          parentId: parentHref ? String(parentHref).split("/").pop() : undefined,
+        });
+      }
+      offset += 100;
+    }
+    console.log(`МойСклад productfolder: ${result.size} активных папок`);
+  } catch (error) {
+    console.warn(
+      `API МойСклад недоступен (${error.message}) — категории из снимка сайта`,
+    );
+  }
+  return result;
 }
 
 main();
