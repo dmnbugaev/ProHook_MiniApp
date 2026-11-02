@@ -22,6 +22,8 @@ let tg: TgWebApp | undefined;
 // Исходный hash фиксируется при загрузке модуля — до монтирования
 // роутера, который нормализует location.hash.
 const initialHash = typeof window !== "undefined" ? window.location.hash : "";
+/** Полный исходный URL webview — диагностика входа (не логируется при успехе). */
+const initialHref = typeof window !== "undefined" ? window.location.href : "";
 
 /**
  * tgWebAppData прямо из URL-hash, без декодирования через SDK:
@@ -166,6 +168,14 @@ export function useTelegram() {
      */
     initData(): string {
       return rawInitData ?? tg?.initData ?? "";
+    },
+    /** Строка initData от SDK — второй кандидат на проверку сервером. */
+    sdkInitData(): string {
+      return tg?.initData ?? "";
+    },
+    /** Диагностика входа: исходный URL webview и платформа клиента. */
+    authDiagnostics(): { href: string; platform: string } {
+      return { href: initialHref, platform: state.platform };
     },
 
     haptic(style: "light" | "medium" | "heavy" | "rigid" | "soft" = "light"): void {
