@@ -21,6 +21,10 @@ const consentTelegram = ref(false);
 const submitting = ref(false);
 const createdId = ref<string | null>(null);
 const formError = ref<string | null>(null);
+// Ключ идемпотентности живёт от попытки к попытке: повторная отправка
+// после обрыва сети не должна создавать дубликат заявки. Новый ключ —
+// только после успешного создания (следующая заявка).
+let idempotencyKey = randomUUID();
 
 onMounted(async () => {
   await catalog.loadMeta();
@@ -72,7 +76,7 @@ async function submit(): Promise<void> {
       "/api/reservations",
       {
         method: "POST",
-        headers: { "Idempotency-Key": randomUUID() },
+        headers: { "Idempotency-Key": idempotencyKey },
         body: JSON.stringify({
           items: selection.items.value.map((item) => ({
             productId: item.productId,
@@ -87,6 +91,7 @@ async function submit(): Promise<void> {
       },
     );
     createdId.value = response.publicId;
+    idempotencyKey = randomUUID();
     selection.clear();
     hapticNotify("success");
   } catch (caught) {

@@ -27,11 +27,11 @@ export class ApiError extends Error {
 }
 
 async function login(): Promise<void> {
-  const { tg } = useTelegram();
+  const { initData } = useTelegram();
   const response = await fetch(apiUrl("api/auth/telegram"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ initData: tg?.initData ?? "" }),
+    body: JSON.stringify({ initData: initData() }),
   });
   if (!response.ok) {
     throw new ApiError(response.status, "Не удалось авторизоваться в Telegram");

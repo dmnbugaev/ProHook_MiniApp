@@ -91,13 +91,26 @@ export function parseInitData(
     return a.length === b.length && timingSafeEqual(a, b);
   };
 
+  const formFields = fields.filter(([key]) => key !== "hash");
+  // SDK Telegram декодирует #tgWebAppData с заменой '+' на пробел
+  // (urlSafeDecode), поэтому base64-signature с литеральными плюсами
+  // приходит с пробелами вместо них — и подпись не сходится, хотя
+  // клиент подлинный. Восстанавливаем плюсы и проверяем ещё раз:
+  // в signature (base64 — пробелов там быть не может), а на крайний
+  // случай и во всех полях. Каждый вариант — полноценная HMAC-проверка,
+  // количества вариантов она не ослабляет.
+  const restorePlus = (list: [string, string][], onlySignature: boolean) =>
+    list.map(([key, value]) => [
+      key,
+      !onlySignature || key === "signature" ? value.replace(/ /g, "+") : value,
+    ]) as [string, string][];
+
+  const fieldSets = [formFields, literalFields];
   const verified = [
-    // form-декодирование ('+' → пробел), с signature и без
-    sortFields(fields.filter(([key]) => key !== "hash")),
-    sortFields(fields.filter(([key]) => key !== "hash" && key !== "signature")),
-    // литеральный '+', с signature и без
-    sortFields(literalFields),
-    sortFields(literalFields.filter(([key]) => key !== "signature")),
+    ...fieldSets.map((list) => sortFields(list)),
+    ...fieldSets.map((list) => sortFields(list.filter(([key]) => key !== "signature"))),
+    ...fieldSets.map((list) => sortFields(restorePlus(list, true))),
+    ...fieldSets.map((list) => sortFields(restorePlus(list, false))),
   ].some(verify);
   if (!verified) {
     return { data: null, reject: "hash-mismatch", debug };

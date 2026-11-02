@@ -19,6 +19,55 @@ const state = reactive({
 
 let tg: TgWebApp | undefined;
 
+// Исходный hash фиксируется при загрузке модуля — до монтирования
+// роутера, который нормализует location.hash.
+const initialHash = typeof window !== "undefined" ? window.location.hash : "";
+
+/**
+ * tgWebAppData прямо из URL-hash, без декодирования через SDK:
+ * urlSafeDecode в SDK заменяет '+' на пробел, из-за чего base64-
+ * signature части клиентов приходит искажённой и подпись initData
+ * не сходится. Здесь декодируются только %XX — плюсы сохраняются.
+ */
+function extractRawInitData(hash: string): string | null {
+  const match = /(?:^|[?&#])tgWebAppData=([^&]*)/.exec(hash);
+  if (!match) return null;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return match[1];
+  }
+}
+
+/** user из initData без искажения '+' (SDK-вариант портит имена с плюсами). */
+function parseInitDataUser(initData: string): TgWebAppUser | null {
+  for (const pair of initData.split("&")) {
+    const eq = pair.indexOf("=");
+    if (eq <= 0 || pair.slice(0, eq) !== "user") continue;
+    const raw = pair.slice(eq + 1);
+    for (const candidate of [raw, safeDecode(raw)]) {
+      try {
+        const parsed = JSON.parse(candidate) as TgWebAppUser;
+        if (typeof parsed?.id === "number") return parsed;
+      } catch {
+        // следующий вариант декодирования
+      }
+    }
+  }
+  return null;
+}
+
+/** decodeURIComponent без замены '+' на пробел; мусор не бросает. */
+function safeDecode(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+const rawInitData = extractRawInitData(initialHash);
+
 const SDK_TIMEOUT_MS = 5000;
 /**
  * SDK грузится с нашего домена (client/public) — в сетях, где
@@ -77,8 +126,13 @@ function loadSdk(): Promise<TgWebApp | null> {
 /** Вызывается один раз из main.ts до монтирования приложения. */
 export async function initTelegram(): Promise<void> {
   tg = (await loadSdk()) ?? undefined;
-  state.insideTelegram = Boolean(tg?.initData);
-  state.user = tg?.initDataUnsafe?.user ?? null;
+  // Предпочитаем свой разбор hash: SDK-строка могла потерять плюсы.
+  const sdkInitData = tg?.initData || "";
+  state.insideTelegram = Boolean(rawInitData || sdkInitData);
+  state.user =
+    (rawInitData ? parseInitDataUser(rawInitData) : null) ??
+    tg?.initDataUnsafe?.user ??
+    null;
   state.colorScheme = tg?.colorScheme ?? "light";
   state.platform = tg?.platform ?? "unknown";
   state.version = tg?.version ?? "0";
@@ -106,6 +160,13 @@ export function useTelegram() {
     state,
     isTelegram: computed(() => state.insideTelegram),
     user: computed(() => state.user),
+    /**
+     * initData для обмена на JWT: свой разбор hash (плюсы не искажены),
+     * fallback — строка SDK. Пустая строка = открыто вне Telegram.
+     */
+    initData(): string {
+      return rawInitData ?? tg?.initData ?? "";
+    },
 
     haptic(style: "light" | "medium" | "heavy" | "rigid" | "soft" = "light"): void {
       tg?.HapticFeedback?.impactOccurred?.(style);
