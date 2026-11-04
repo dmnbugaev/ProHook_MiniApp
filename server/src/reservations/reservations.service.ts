@@ -72,6 +72,7 @@ export class ReservationsService implements OnModuleInit {
   async create(
     input: CreateReservationInput,
     user: AuthenticatedUser,
+    options?: { notify?: boolean },
   ): Promise<StoredReservation> {
     // Имя не запрашивается формой: аккаунт = Telegram, имя берётся из
     // initData (fallback — «Клиент <id>», если пользователь его скрыл).
@@ -168,6 +169,14 @@ export class ReservationsService implements OnModuleInit {
       createdAt: now,
       updatedAt: now,
     });
+    // Тестовые заявки монитор-бота не рассылаются (мандат владельца
+    // 05.11.2026): конвейер проверяется, чаты не шумят.
+    if (options?.notify === false) {
+      this.logger.log(
+        `Reservation monitor probe — notify skipped: ${reservation.publicId}`,
+      );
+      return reservation;
+    }
     void this.notifyNewReservation(reservation);
     return reservation;
   }

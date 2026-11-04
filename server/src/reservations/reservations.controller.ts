@@ -14,6 +14,7 @@ import { JwtAuthGuard } from "../auth/jwt-auth.guard";
 import { CurrentUser, type AuthenticatedUser } from "../auth/current-user";
 import { RateLimitService } from "../common/rate-limit.service";
 import { IdempotencyService } from "../common/idempotency.service";
+import { isMonitorProbe } from "../common/monitor-probe";
 import { ReservationsService } from "./reservations.service";
 import type { CreateReservationInput } from "./reservations.types";
 import type { StoredReservation } from "./reservations.types";
@@ -35,6 +36,7 @@ export class ReservationsController {
   async create(
     @Body() body: CreateReservationInput,
     @Headers("idempotency-key") idempotencyKey: string | undefined,
+    @Headers("x-monitor-secret") monitorSecret: string | undefined,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<{ ok: true; publicId: string; replayed?: boolean }> {
     const key = idempotencyKey?.trim() ?? "";
@@ -53,7 +55,11 @@ export class ReservationsController {
         HttpStatus.TOO_MANY_REQUESTS,
       );
     }
-    const created: StoredReservation = await this.reservations.create(body, user);
+    const created: StoredReservation = await this.reservations.create(
+      body,
+      user,
+      { notify: !isMonitorProbe(monitorSecret) },
+    );
     if (key) this.idempotency.set(key, { publicId: created.publicId });
     return { ok: true, publicId: created.publicId };
   }

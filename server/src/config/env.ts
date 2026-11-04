@@ -115,6 +115,15 @@ export const config = {
   get jwtSecret(): string {
     return str("JWT_SECRET", "prohook-miniapp-dev-secret-change-me");
   },
+  /**
+   * Секрет полноцепочечных проверок монитор-бота (MonitorBot на myserver):
+   * заявки с заголовком x-monitor-secret == MONITOR_SECRET создаются, но
+   * не рассылаются сотрудникам (мандат владельца 05.11.2026 — тесты не
+   * должны шуметь в бизнес-ботах). Пустая строка — пометки не принимаются.
+   */
+  get monitorSecret(): string {
+    return str("MONITOR_SECRET");
+  },
   get devMode(): boolean {
     return bool("DEV_MODE", false);
   },
