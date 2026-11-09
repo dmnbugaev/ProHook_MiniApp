@@ -27,6 +27,8 @@ export interface ProductsPageDto {
   total: number;
   page: number;
   pageCount: number;
+  /** Ничего не нашлось — близкие слова каталога («возможно, вы имели в виду»). */
+  suggestions?: string[];
 }
 
 export interface PromoDto {

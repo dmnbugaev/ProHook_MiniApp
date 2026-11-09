@@ -1,16 +1,19 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { api } from "@/api/client";
-import type { PromoDto } from "@/lib/types";
+import type { ProductListItemDto, PromoDto } from "@/lib/types";
 import { useCatalog } from "@/composables/useCatalog";
 import { useTelegram } from "@/composables/useTelegram";
 import PromoCard from "@/components/PromoCard.vue";
+import ProductCard from "@/components/ProductCard.vue";
 
 const catalog = useCatalog();
 const { haptic } = useTelegram();
 
 const promos = ref<PromoDto[] | null>(null);
 const searchQuery = ref("");
+/** Свежие поступления — витрина у входа, чтобы путь к товару начинался с главной. */
+const newest = ref<ProductListItemDto[]>([]);
 
 onMounted(async () => {
   await catalog.loadMeta();
@@ -19,6 +22,14 @@ onMounted(async () => {
     promos.value = response.items.slice(0, 8);
   } catch {
     promos.value = [];
+  }
+  try {
+    const response = await api<{ items: ProductListItemDto[] }>(
+      "/api/products?sort=newest&limit=10",
+    );
+    newest.value = response.items;
+  } catch {
+    newest.value = [];
   }
 });
 
@@ -63,6 +74,21 @@ function submitSearch(): void {
       </div>
       <div class="promo-row">
         <PromoCard v-for="promo in promos" :key="promo.id" :promo="promo" />
+      </div>
+    </template>
+
+    <template v-if="newest.length > 0">
+      <div class="section-title">
+        <h2>Новинки</h2>
+        <RouterLink class="link" to="/catalog">Весь каталог →</RouterLink>
+      </div>
+      <div class="new-row">
+        <ProductCard
+          v-for="product in newest"
+          :key="product.id"
+          :product="product"
+          class="new-card"
+        />
       </div>
     </template>
 
@@ -150,6 +176,21 @@ h1 {
 }
 .promo-row::-webkit-scrollbar {
   display: none;
+}
+.new-row {
+  display: flex;
+  gap: var(--space-3);
+  overflow-x: auto;
+  padding-bottom: var(--space-2);
+  scrollbar-width: none;
+  scroll-snap-type: x proximity;
+}
+.new-row::-webkit-scrollbar {
+  display: none;
+}
+.new-card {
+  flex: 0 0 150px;
+  scroll-snap-align: start;
 }
 .categories {
   display: grid;

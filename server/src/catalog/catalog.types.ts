@@ -89,7 +89,12 @@ export interface SeedFile {
   content: CatalogContent;
 }
 
-export type CatalogSort = "popular" | "price-asc" | "price-desc" | "name";
+export type CatalogSort =
+  | "popular"
+  | "price-asc"
+  | "price-desc"
+  | "newest"
+  | "name";
 
 export interface CatalogQuery {
   q?: string;

@@ -1,5 +1,7 @@
 import { Injectable, Logger, OnModuleDestroy } from "@nestjs/common";
 import { Subject } from "rxjs";
+import { Agent, request as httpsRequest } from "node:https";
+import { TLSSocket } from "node:tls";
 
 export interface TelegramResponse<T> {
   ok: boolean;
@@ -58,9 +60,20 @@ export interface SendResult {
   description?: string;
 }
 
-const API_TIMEOUT_MS = 10_000;
+const API_TIMEOUT_MS = 12_000;
 const POLL_TIMEOUT_S = 25;
 const POLL_RETRY_MS = 3000;
+/**
+ * Канал до api.telegram.org (SSH-туннель через myserver) теряет около
+ * половины НОВЫХ TCP-соединений: рукопожатие виснет до 20+ секунд
+ * (замер 09.11.2026 на Bunker: новое соединение — 0.2 с или стопор;
+ * тёплое соединение — стабильно 50–60 мс). Поэтому транспорт работает
+ * на постоянных keep-alive сокетах, дешёвый getMe-«пинг» держит их
+ * тёплыми, а зависшее рукопожатие рвётся быстро и пробует снова.
+ */
+const KEEPALIVE_PING_MS = 20_000;
+const CONNECT_STALL_MS = 3500;
+const CONNECT_ATTEMPTS = 4;
 /** Повтор отложенных сообщений (туннель к Telegram бывает нестабилен). */
 const QUEUE_RETRY_MS = 20_000;
 const QUEUE_MAX_ATTEMPTS = 180; // ~1 час попыток
@@ -70,12 +83,13 @@ interface QueuedMessage {
   chatId: number | string;
   text: string;
   keyboard?: InlineKeyboardButton[][];
+  parseMode?: boolean;
   attempts: number;
 }
 
 /**
- * Тонкий клиент Telegram Bot API на глобальном fetch — без SDK.
- * Создаётся по одному экземпляру на бота (см. TelegramModule):
+ * Тонкий клиент Telegram Bot API поверх node:https с keep-alive — без
+ * SDK. Создаётся по одному экземпляру на бота (см. TelegramModule):
  * бот приложения (диалоги с клиентами) и бот заявок сайта (уведомления
  * сотрудникам). Входящие апдейты публикуются в updates$; бот-логика
  * подписывается отдельно — без циклических зависимостей. Ошибки
@@ -89,6 +103,16 @@ export class TelegramService implements OnModuleDestroy {
   private pollOffset: number | undefined;
   private pollStopped = false;
   private started = false;
+  /** Постоянные сокеты к api.telegram.org — без нового соединения на каждый запрос. */
+  private readonly agent = new Agent({
+    keepAlive: true,
+    keepAliveMsecs: 15_000,
+    maxSockets: 4,
+    maxFreeSockets: 2,
+  });
+  /** Сокеты, прошедшие рукопожатие: для них сторожевой таймер не нужен. */
+  private readonly warmSockets = new WeakSet<TLSSocket>();
+  private keepAliveTimer: NodeJS.Timeout | null = null;
 
   constructor(readonly options: TelegramClientOptions) {
     this.logger = new Logger(`Telegram:${options.name}`);
@@ -103,6 +127,7 @@ export class TelegramService implements OnModuleDestroy {
       return this;
     }
     this.startQueue();
+    this.startKeepAlive();
     void this.getMe().then((me) => {
       if (me.ok && me.result?.username) {
         this.logger.log(`Подключён бот @${me.result.username}`);
@@ -118,7 +143,29 @@ export class TelegramService implements OnModuleDestroy {
     this.pollStopped = true;
     this.pollAbort?.abort();
     if (this.queueTimer) clearInterval(this.queueTimer);
+    if (this.keepAliveTimer) clearInterval(this.keepAliveTimer);
+    this.agent.destroy();
     this.updates$.complete();
+  }
+
+  /**
+   * Пинг раз в 20 с: тёплый сокет живёт неделями, а новое соединение
+   * рискует зависнуть на ~20 с. getMe дешёвый и держит сокет в пуле,
+   * чтобы sendMessage пользователя всегда уходил по тёплому пути.
+   */
+  private startKeepAlive(): void {
+    if (this.keepAliveTimer) return;
+    const timer = setInterval(() => {
+      // call() с повторами: переиспользованный сокет может быть уже
+      // закрыт сервером (гонка ECONNRESET) — повтор на свежем лечит.
+      void this.call<TelegramBotUser>("getMe", {}).then((result) => {
+        if (!result.ok && result.description !== "no token") {
+          this.logger.warn(`keep-alive getMe: ${result.description}`);
+        }
+      });
+    }, KEEPALIVE_PING_MS);
+    timer.unref?.();
+    this.keepAliveTimer = timer;
   }
 
   onModuleDestroy(): void {
@@ -153,26 +200,91 @@ export class TelegramService implements OnModuleDestroy {
     payload: Record<string, unknown>,
     signal?: AbortSignal,
   ): Promise<TelegramResponse<T>> {
-    try {
-      const response = await fetch(
-        `https://api.telegram.org/bot${this.options.token}/${method}`,
+    let last: TelegramResponse<T> = { ok: false, description: "no attempt" };
+    for (let attempt = 1; attempt <= CONNECT_ATTEMPTS; attempt++) {
+      last = await this.requestOnce<T>(method, payload, signal);
+      // Зависшее рукопожатие рвётся сторожем и повторяется сразу на
+      // свежем сокете — без пауз, шанс прорыва растёт с каждой попыткой.
+      if (last.ok || last.description !== "connect stall") return last;
+    }
+    return last;
+  }
+
+  private requestOnce<T>(
+    method: string,
+    payload: Record<string, unknown>,
+    signal?: AbortSignal,
+  ): Promise<TelegramResponse<T>> {
+    return new Promise((resolve) => {
+      const body = JSON.stringify(payload);
+      const request = httpsRequest(
         {
+          hostname: "api.telegram.org",
+          path: `/bot${this.options.token}/${method}`,
           method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-          signal: signal ?? AbortSignal.timeout(API_TIMEOUT_MS),
+          headers: {
+            "Content-Type": "application/json",
+            "Content-Length": Buffer.byteLength(body),
+          },
+          agent: this.agent,
+        },
+        (response) => {
+          const chunks: Buffer[] = [];
+          response.on("data", (chunk: Buffer) => chunks.push(chunk));
+          response.on("end", () => {
+            if (response.socket instanceof TLSSocket) {
+              this.warmSockets.add(response.socket);
+            }
+            try {
+              resolve(
+                JSON.parse(Buffer.concat(chunks).toString("utf8")) as TelegramResponse<T>,
+              );
+            } catch {
+              resolve({ ok: false, description: "invalid json" });
+            }
+          });
         },
       );
-      const body = (await response.json().catch(() => null)) as
-        | TelegramResponse<T>
-        | null;
-      return body ?? { ok: false, description: "invalid json" };
-    } catch (error) {
-      return {
-        ok: false,
-        description: error instanceof Error ? error.name : "network error",
-      };
-    }
+      // Таймаут бездействия: обычным вызовам — 12 с; long-poll штатно
+      // молчит до 25 с в ожидании апдейтов, ему даём запас и заодно
+      // страховку от тихо умершего канала туннеля.
+      const idleTimeoutMs =
+        method === "getUpdates" ? POLL_TIMEOUT_S * 1000 + 10_000 : API_TIMEOUT_MS;
+      request.setTimeout(idleTimeoutMs, () => {
+        request.destroy(new Error("TimeoutError"));
+      });
+      request.on("error", (error: NodeJS.ErrnoException) => {
+        const sentinel = ["connect stall", "TimeoutError", "AbortError"];
+        resolve({
+          ok: false,
+          description: sentinel.includes(error.message)
+            ? error.message
+            : (error.code ?? error.name ?? "network error"),
+        });
+      });
+      signal?.addEventListener(
+        "abort",
+        () => request.destroy(new Error("AbortError")),
+        { once: true },
+      );
+      // Сторож нового сокета: если за 3.5 с не прошло TLS-рукопожатие —
+      // канал завис, рвём и пробуем снова (тёплые сокеты не задействованы).
+      request.on("socket", (socket) => {
+        if (!(socket instanceof TLSSocket)) return;
+        if (this.warmSockets.has(socket) || socket.authorized) return;
+        const watchdog = setTimeout(() => {
+          if (!socket.destroyed && !socket.authorized) {
+            socket.destroy();
+            request.destroy(new Error("connect stall"));
+          }
+        }, CONNECT_STALL_MS);
+        const done = () => clearTimeout(watchdog);
+        socket.once("secureConnect", done);
+        socket.once("close", done);
+        request.once("close", done);
+      });
+      request.end(body);
+    });
   }
 
   async sendMessage(
@@ -181,6 +293,8 @@ export class TelegramService implements OnModuleDestroy {
     options: {
       keyboard?: InlineKeyboardButton[][];
       disablePreview?: boolean;
+      /** HTML-разметка: текст обязан пройти через escapeHtml. */
+      parseMode?: boolean;
     } = {},
   ): Promise<boolean> {
     return (await this.sendMessageDetailed(chatId, text, options)).ok;
@@ -192,12 +306,14 @@ export class TelegramService implements OnModuleDestroy {
     options: {
       keyboard?: InlineKeyboardButton[][];
       disablePreview?: boolean;
+      parseMode?: boolean;
     } = {},
   ): Promise<SendResult> {
     const result = await this.call<true>("sendMessage", {
       chat_id: chatId,
       text,
       link_preview_options: { is_disabled: options.disablePreview ?? true },
+      ...(options.parseMode ? { parse_mode: "HTML" } : {}),
       ...(options.keyboard
         ? { reply_markup: { inline_keyboard: options.keyboard } }
         : {}),
@@ -209,9 +325,42 @@ export class TelegramService implements OnModuleDestroy {
     // Сетевой сбой — ставим в отложенную очередь: дойдёт, когда канал
     // до Telegram восстановится (туннель мигает минутами).
     if (isNetworkFailure(result.description) && this.queue.length < QUEUE_MAX_SIZE) {
-      this.queue.push({ chatId, text, keyboard: options.keyboard, attempts: 0 });
+      this.queue.push({
+        chatId,
+        text,
+        keyboard: options.keyboard,
+        parseMode: options.parseMode,
+        attempts: 0,
+      });
     }
     return { ok: false, description: result.description };
+  }
+
+  /**
+   * Правка текста и кнопок существующего сообщения — навигация меню
+   * «на месте», без потока новых сообщений. false, если сообщение
+   * недоступно (старое, удалено) — вызывающий код шлёт новое.
+   */
+  async editMessageText(
+    chatId: number | string,
+    messageId: number,
+    text: string,
+    options: {
+      keyboard?: InlineKeyboardButton[][];
+      parseMode?: boolean;
+    } = {},
+  ): Promise<boolean> {
+    const result = await this.call<true>("editMessageText", {
+      chat_id: chatId,
+      message_id: messageId,
+      text,
+      ...(options.parseMode ? { parse_mode: "HTML" } : {}),
+      ...(options.keyboard
+        ? { reply_markup: { inline_keyboard: options.keyboard } }
+        : {}),
+    });
+    // «message is not modified» — тоже успех: содержимое совпадает.
+    return result.ok || String(result.description ?? "").includes("not modified");
   }
 
   private readonly queue: QueuedMessage[] = [];
@@ -239,6 +388,7 @@ export class TelegramService implements OnModuleDestroy {
         chat_id: message.chatId,
         text: message.text,
         link_preview_options: { is_disabled: true },
+        ...(message.parseMode ? { parse_mode: "HTML" } : {}),
         ...(message.keyboard
           ? { reply_markup: { inline_keyboard: message.keyboard } }
           : {}),
@@ -313,7 +463,7 @@ function delay(ms: number): Promise<void> {
   });
 }
 
-/** Сетевой уровень (таймаут/сброс/DNS) — повтор уместен. */
+/** Сетевой уровень (таймаут/сброс/DNS/зависшее рукопожатие) — повтор уместен. */
 function isNetworkFailure(description: string | undefined): boolean {
   return [
     "TypeError",
@@ -321,5 +471,12 @@ function isNetworkFailure(description: string | undefined): boolean {
     "AbortError",
     "invalid json",
     "network error",
+    "connect stall",
+    "ECONNRESET",
+    "EPIPE",
+    "ETIMEDOUT",
+    "ECONNREFUSED",
+    "ENOTFOUND",
+    "EAI_AGAIN",
   ].includes(String(description ?? ""));
 }

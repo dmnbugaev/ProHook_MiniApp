@@ -17,6 +17,7 @@ const SORTS: ReadonlySet<string> = new Set([
   "popular",
   "price-asc",
   "price-desc",
+  "newest",
   "name",
 ] as CatalogSort[]);
 

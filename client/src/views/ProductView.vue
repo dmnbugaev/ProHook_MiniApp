@@ -12,6 +12,7 @@ import {
 import { useCatalog } from "@/composables/useCatalog";
 import { useSelection } from "@/composables/useSelection";
 import { useTelegram } from "@/composables/useTelegram";
+import { track } from "@/lib/events";
 import QuantityStepper from "@/components/QuantityStepper.vue";
 
 const props = defineProps<{ slug: string }>();
@@ -20,12 +21,16 @@ const route = useRoute();
 const router = useRouter();
 const catalog = useCatalog();
 const selection = useSelection();
-const { tg, mainButton, backButton, haptic, hapticNotify, alert } = useTelegram();
+const { tg, mainButton, backButton, haptic, hapticNotify, alert, openLink } =
+  useTelegram();
 
 const product = ref<ProductDetailDto | null>(null);
 const error = ref<string | null>(null);
 const loading = ref(true);
 const quantity = ref(1);
+/** Текущий кадр галереи (1-based) — обновляется при прокрутке. */
+const galleryIndex = ref(1);
+const galleryEl = ref<HTMLElement | null>(null);
 
 const availability = computed<Availability>(
   () => product.value?.offer?.availability ?? "unknown",
@@ -67,11 +72,43 @@ async function load(): Promise<void> {
     product.value = await api<ProductDetailDto>(
       `/api/products/${props.slug}${params.size ? `?${params}` : ""}`,
     );
+    galleryIndex.value = 1;
+    track("product_view", { slug: props.slug.slice(0, 64) });
   } catch (caught) {
     error.value = caught instanceof Error ? caught.message : "Товар не найден";
   } finally {
     loading.value = false;
   }
+}
+
+/** Индекс видимого кадра при горизонтальной прокрутке галереи. */
+function onGalleryScroll(): void {
+  const element = galleryEl.value;
+  if (!element) return;
+  const index = Math.round(element.scrollLeft / element.clientWidth) + 1;
+  if (index !== galleryIndex.value) {
+    galleryIndex.value = index;
+    haptic("light");
+  }
+}
+
+/** Битое фото не ломает прокрутку: кадр скрывается, ширина сохраняется. */
+function hideGalleryImage(event: Event): void {
+  const target = event.target as HTMLElement | null;
+  if (target) target.style.visibility = "hidden";
+}
+
+/** Прямая ссылка мини-приложения на товар: t.me/<bot>/app?startapp=p_<slug>. */
+const BOT_APP_LINK = "https://t.me/prohook_app_bot/app";
+
+function shareProduct(): void {
+  if (!product.value) return;
+  haptic("light");
+  const url = `${BOT_APP_LINK}?startapp=${encodeURIComponent(`p_${product.value.slug}`)}`;
+  const text = `${product.value.name} — каталог «ПроХук»`;
+  openLink(
+    `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`,
+  );
 }
 
 onMounted(async () => {
@@ -128,6 +165,7 @@ function onMainButton(): void {
   if (result.ok) {
     haptic("medium");
     hapticNotify("success");
+    track("add_to_list", { slug: props.slug.slice(0, 64) });
     router.push({ name: "selection" });
   } else {
     hapticNotify("error");
@@ -140,11 +178,6 @@ const routeStoreHint = computed(() =>
     ? `в «${catalog.selectedStore.value.name}»`
     : "во всех магазинах",
 );
-
-function hideGalleryImage(event: Event): void {
-  const target = event.target as HTMLElement | null;
-  if (target) target.parentElement?.style.setProperty("display", "none");
-}
 </script>
 
 <template>
@@ -170,15 +203,25 @@ function hideGalleryImage(event: Event): void {
         </template>
       </nav>
 
-      <div v-if="product.imageCount > 0" class="gallery">
-        <img
-          :src="apiUrl(`api/products/${product.slug}/image/0`)"
-          :alt="product.name"
-          class="gallery-image"
-          @error="hideGalleryImage"
-        />
+      <div
+        v-if="product.imageCount > 0"
+        ref="galleryEl"
+        class="gallery"
+        @scroll.passive="onGalleryScroll"
+      >
+        <div class="gallery-track">
+          <img
+            v-for="index in product.imageCount"
+            :key="index"
+            :src="apiUrl(`api/products/${product.slug}/image/${index - 1}`)"
+            :alt="`${product.name} — фото ${index}`"
+            class="gallery-image"
+            loading="lazy"
+            @error="hideGalleryImage"
+          />
+        </div>
         <span v-if="product.imageCount > 1" class="gallery-count">
-          1 / {{ product.imageCount }}
+          {{ galleryIndex }} / {{ product.imageCount }}
         </span>
       </div>
 
@@ -221,6 +264,9 @@ function hideGalleryImage(event: Event): void {
           Уже в корзине: {{ inList }} шт.
           <RouterLink to="/selection">Открыть корзину →</RouterLink>
         </p>
+        <button class="share-btn" type="button" @click="shareProduct">
+          ↗ Поделиться товаром
+        </button>
       </div>
 
       <div v-if="product.description" class="section-title">
@@ -295,14 +341,25 @@ function hideGalleryImage(event: Event): void {
   position: relative;
   margin: var(--space-2) 0 var(--space-3);
   border-radius: var(--radius-card);
-  overflow: hidden;
+  overflow-x: auto;
+  overflow-y: hidden;
   background: var(--tg-bg-secondary);
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+.gallery::-webkit-scrollbar {
+  display: none;
+}
+.gallery-track {
+  display: flex;
 }
 .gallery-image {
+  flex: 0 0 100%;
   width: 100%;
   aspect-ratio: 4 / 3;
-  object-fit: cover;
+  object-fit: contain;
   display: block;
+  scroll-snap-align: center;
 }
 .gallery-count {
   position: absolute;
@@ -368,6 +425,16 @@ function hideGalleryImage(event: Event): void {
   margin: var(--space-3) 0 0;
   font-size: 14px;
   color: var(--tg-hint);
+}
+.share-btn {
+  margin-top: var(--space-3);
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--tg-link);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
 }
 .description {
   font-size: 15px;

@@ -10,6 +10,7 @@ import type { ProductListItemDto } from "@/lib/types";
 import { useSelection } from "@/composables/useSelection";
 import { apiUrl } from "@/api/client";
 import { useTelegram } from "@/composables/useTelegram";
+import { track } from "@/lib/events";
 
 const props = defineProps<{ product: ProductListItemDto }>();
 
@@ -54,6 +55,7 @@ function addToSelection(): void {
   if (result.ok) {
     haptic("medium");
     hapticNotify("success");
+    track("add_to_list", { slug: props.product.slug.slice(0, 64) });
   }
 }
 

@@ -116,3 +116,85 @@ export function matchesQuery(haystack: string, variants: string[]): boolean {
     return tokens.every((token) => haystack.includes(token));
   });
 }
+
+/**
+ * Расстояние Левенштейна с верхней границей: считает только пока
+ * результат не заведомо хуже limit (ранний выход — словарь большой).
+ */
+export function levenshteinWithin(a: string, b: string, limit: number): number {
+  if (Math.abs(a.length - b.length) > limit) return limit + 1;
+  if (a === b) return 0;
+  let previous = Array.from({ length: b.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= a.length; i++) {
+    const current = [i];
+    let best = i;
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      current[j] = Math.min(
+        current[j - 1] + 1,
+        previous[j] + 1,
+        previous[j - 1] + cost,
+      );
+      best = Math.min(best, current[j]);
+    }
+    if (best > limit) return limit + 1;
+    previous = current;
+  }
+  return previous[b.length];
+}
+
+export interface SuggestEntry {
+  /** Слово как в каталоге (для показа пользователю). */
+  display: string;
+  /** Нормализованная форма для сравнения. */
+  normalized: string;
+  /** Встречаемость в каталоге — ранжирование подсказок. */
+  count: number;
+}
+
+/**
+ * Подсказки «возможно, вы имели в виду» для запроса без результатов:
+ * каждый токен сравнивается со словарём каталога расстоянием Левенштейна
+ * (1–2 опечатки), подсказка — исходный запрос с заменённым токеном.
+ */
+export function suggestQueries(
+  raw: string,
+  vocabulary: SuggestEntry[],
+  max = 3,
+): string[] {
+  const base = normalizeText(raw);
+  if (!base) return [];
+  const results: { query: string; score: number; count: number }[] = [];
+  for (const token of base.split(" ").filter(Boolean)) {
+    if (token.length < 3) continue;
+    const limit = token.length >= 5 ? 2 : 1;
+    const matches: { entry: SuggestEntry; distance: number }[] = [];
+    for (const entry of vocabulary) {
+      if (Math.abs(entry.normalized.length - token.length) > limit) continue;
+      const distance = levenshteinWithin(token, entry.normalized, limit);
+      if (distance <= limit) matches.push({ entry, distance });
+    }
+    matches.sort(
+      (a, b) => a.distance - b.distance || b.entry.count - a.entry.count,
+    );
+    for (const match of matches.slice(0, max)) {
+      const query = base.replace(token, match.entry.display);
+      results.push({
+        query,
+        score: match.distance,
+        count: match.entry.count,
+      });
+    }
+  }
+  const seen = new Set<string>([base]);
+  return results
+    .sort((a, b) => a.score - b.score || b.count - a.count)
+    .filter((item) => {
+      if (seen.has(item.query.toLowerCase())) return false;
+      seen.add(item.query.toLowerCase());
+      return true;
+    })
+    .slice(0, max)
+    .map((item) => item.query);
+}
+

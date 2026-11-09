@@ -5,6 +5,7 @@ import { api } from "@/api/client";
 import type { ProductsPageDto } from "@/lib/types";
 import { useCatalog } from "@/composables/useCatalog";
 import { useTelegram } from "@/composables/useTelegram";
+import { track } from "@/lib/events";
 import ProductCard from "@/components/ProductCard.vue";
 
 const props = defineProps<{ categorySlug?: string }>();
@@ -16,6 +17,7 @@ const { backButton, haptic } = useTelegram();
 
 const q = ref(String(route.query.q ?? ""));
 const sort = ref<"popular" | "price-asc" | "price-desc" | "name">("popular");
+const availableOnly = ref(false);
 
 const items = ref<ProductsPageDto["items"]>([]);
 const total = ref(0);
@@ -24,6 +26,8 @@ const pageCount = ref(1);
 const loading = ref(false);
 const loadingMore = ref(false);
 const error = ref<string | null>(null);
+/** Подсказки «возможно, вы имели в виду» при пустой выдаче. */
+const suggestions = ref<string[]>([]);
 
 const activeCategory = computed(() =>
   props.categorySlug
@@ -34,8 +38,11 @@ const activeCategory = computed(() =>
 );
 
 const childCategories = computed(() => {
-  if (!activeCategory.value) return catalog.topCategories.value;
-  return catalog.childrenByParent.value.get(activeCategory.value.id) ?? [];
+  const source = activeCategory.value
+    ? catalog.childrenByParent.value.get(activeCategory.value.id) ?? []
+    : catalog.topCategories.value;
+  // Пустые подпапки не показываем чипами — они ведут в никуда.
+  return source.filter((category) => category.productCount > 0);
 });
 
 const heading = computed(() => {
@@ -60,6 +67,7 @@ async function fetchPage(nextPage: number, append: boolean): Promise<void> {
     if (props.categorySlug) params.set("category", props.categorySlug);
     if (catalog.storeId.value) params.set("storeId", catalog.storeId.value);
     if (sort.value !== "popular") params.set("sort", sort.value);
+    if (availableOnly.value) params.set("available", "1");
     params.set("page", String(nextPage));
     params.set("limit", "20");
     const response = await api<ProductsPageDto>(`/api/products?${params}`);
@@ -68,6 +76,12 @@ async function fetchPage(nextPage: number, append: boolean): Promise<void> {
     total.value = response.total;
     page.value = response.page;
     pageCount.value = response.pageCount;
+    if (!append) {
+      suggestions.value = response.suggestions ?? [];
+      if (total.value === 0 && q.value.trim()) {
+        track("search_empty", { q: q.value.trim().slice(0, 64) });
+      }
+    }
   } catch (caught) {
     error.value = caught instanceof Error ? caught.message : "Не удалось загрузить товары";
   } finally {
@@ -76,12 +90,17 @@ async function fetchPage(nextPage: number, append: boolean): Promise<void> {
   }
 }
 
+function applySuggestion(value: string): void {
+  haptic("light");
+  q.value = value;
+}
+
 function reload(): void {
   void fetchPage(1, false);
 }
 
 watch(
-  () => [props.categorySlug, catalog.storeId.value, sort.value],
+  () => [props.categorySlug, catalog.storeId.value, sort.value, availableOnly.value],
   () => {
     if (catalog.metaLoading.value) return;
     reload();
@@ -164,20 +183,24 @@ function openCategory(slug?: string): void {
     </div>
 
     <div class="meta-row">
-      <span class="hint-text">
-        {{ total > 0 ? `${total.toLocaleString("ru-RU")} товаров` : "" }}
-        {{
-          catalog.selectedStore.value
-            ? `· ${catalog.selectedStore.value.name}`
-            : "· цены всех магазинов"
-        }}
-      </span>
-      <select v-model="sort" class="sort" :aria-label="'Сортировка'">
+      <label class="available-toggle">
+        <input v-model="availableOnly" type="checkbox" />
+        <span>Только в наличии</span>
+      </label>
+      <select v-model="sort" class="sort" aria-label="Сортировка">
         <option v-for="(label, value) in SORT_LABELS" :key="value" :value="value">
           {{ label }}
         </option>
       </select>
     </div>
+    <p class="meta-hint hint-text">
+      {{ total > 0 ? `${total.toLocaleString("ru-RU")} товаров` : "" }}
+      {{
+        catalog.selectedStore.value
+          ? `· ${catalog.selectedStore.value.name}`
+          : "· цены всех магазинов"
+      }}
+    </p>
 
     <p v-if="error" class="hint-text error">{{ error }}</p>
 
@@ -190,6 +213,20 @@ function openCategory(slug?: string): void {
         <div class="icon">🔍</div>
         <p v-if="q">По запросу «{{ q }}» ничего не нашлось.</p>
         <p v-else>В этой категории пока нет товаров.</p>
+        <div v-if="q && suggestions.length > 0" class="suggest">
+          <p class="hint-text">Возможно, вы имели в виду:</p>
+          <div class="chip-row">
+            <button
+              v-for="suggestion in suggestions"
+              :key="suggestion"
+              type="button"
+              class="chip"
+              @click="applySuggestion(suggestion)"
+            >
+              {{ suggestion }}
+            </button>
+          </div>
+        </div>
         <button class="btn quiet small" type="button" @click="openCategory(undefined)">
           Все категории
         </button>
@@ -238,7 +275,37 @@ function openCategory(slug?: string): void {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  margin: var(--space-2) 0 var(--space-3);
+  margin: var(--space-2) 0 var(--space-1);
+}
+.available-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--tg-text);
+  cursor: pointer;
+  min-height: 38px;
+}
+.available-toggle input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--brand-accent);
+  flex-shrink: 0;
+}
+.meta-hint {
+  margin: 0 0 var(--space-2);
+  min-height: 16px;
+}
+.suggest {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-3) 0;
+}
+.suggest .chip-row {
+  justify-content: center;
+  flex-wrap: wrap;
 }
 .search {
   margin: var(--space-3) 0;

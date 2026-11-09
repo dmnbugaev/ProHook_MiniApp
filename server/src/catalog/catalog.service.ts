@@ -1,7 +1,13 @@
 import { Injectable, Logger, OnModuleInit } from "@nestjs/common";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { matchesQuery, normalizeText, queryVariants } from "./search";
+import {
+  matchesQuery,
+  normalizeText,
+  queryVariants,
+  suggestQueries,
+  type SuggestEntry,
+} from "./search";
 import type {
   Availability,
   CatalogMeta,
@@ -39,6 +45,15 @@ interface PreparedProduct {
   availableStoresCount: number;
 }
 
+/** Страница выдачи каталога; при нуле результатов — подсказки поиска. */
+export interface ProductsPage {
+  items: ProductListItem[];
+  total: number;
+  page: number;
+  pageCount: number;
+  suggestions?: string[];
+}
+
 /**
  * Каталог на основе снимка МойСклад, подготовленного скриптом
  * sync-catalog.mjs из данных сайта ПроХук. Загружается один раз при
@@ -57,6 +72,8 @@ export class CatalogService implements OnModuleInit {
   private readonly childrenOf = new Map<string, string[]>();
   private readonly descendantsCache = new Map<string, Set<string>>();
   private readonly storeIds = new Set<string>();
+  /** Словарь слов каталога для подсказок «возможно, вы имели в виду». */
+  private searchVocabulary: SuggestEntry[] = [];
 
   onModuleInit(): void {
     if (!existsSync(SEED_PATH)) {
@@ -105,11 +122,34 @@ export class CatalogService implements OnModuleInit {
       this.byId.set(product.id, prepared);
       return prepared;
     });
+    this.buildSearchVocabulary();
     this.logger.log(
       `Каталог загружен: ${this.prepared.length} товаров, ` +
         `${this.seed.categories.length} категорий, ` +
-        `${this.seed.stores.length} магазинов (${Date.now() - started} мс)`,
+        `${this.seed.stores.length} магазинов, ` +
+        `словарь поиска ${this.searchVocabulary.length} слов ` +
+        `(${Date.now() - started} мс)`,
     );
+  }
+
+  /** Слова названий (3+ буквы) с частотой — база нечёткого поиска. */
+  private buildSearchVocabulary(): void {
+    const counts = new Map<string, SuggestEntry>();
+    for (const { product } of this.prepared) {
+      for (const word of product.name.split(/[^\p{L}\p{N}]+/u)) {
+        if (word.length < 3) continue;
+        const normalized = normalizeText(word);
+        if (!normalized) continue;
+        const entry = counts.get(normalized);
+        if (entry) entry.count += 1;
+        else counts.set(normalized, { display: word, normalized, count: 1 });
+      }
+    }
+    // Длинный хвост единичных слов не помогает искать — режем словарь.
+    this.searchVocabulary = [...counts.values()]
+      .filter((entry) => entry.count >= 2 || entry.normalized.length >= 4)
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 20000);
   }
 
   meta(): CatalogMeta {
@@ -184,12 +224,7 @@ export class CatalogService implements OnModuleInit {
     };
   }
 
-  query(query: CatalogQuery): {
-    items: ProductListItem[];
-    total: number;
-    page: number;
-    pageCount: number;
-  } {
+  query(query: CatalogQuery): ProductsPage {
     const sort: CatalogSort = query.sort ?? "popular";
     const page = Math.max(1, Math.floor(query.page ?? 1));
     const limit = Math.min(
@@ -238,10 +273,13 @@ export class CatalogService implements OnModuleInit {
     const sorted = [...pool].sort((a, b) => {
       // В первую очередь — то, что есть в наличии: ранг доступности
       // первичен, выбранная пользователем сортировка применяется внутри
-      // групп наличия.
-      const availabilityDiff = this.availabilityRank(b, query.storeId) -
-        this.availabilityRank(a, query.storeId);
-      if (availabilityDiff !== 0) return availabilityDiff;
+      // групп наличия. Исключение — «новинки»: там чистый порядок по
+      // дате поступления, иначе свежая позиция без наличия утонет.
+      if (sort !== "newest") {
+        const availabilityDiff = this.availabilityRank(b, query.storeId) -
+          this.availabilityRank(a, query.storeId);
+        if (availabilityDiff !== 0) return availabilityDiff;
+      }
       switch (sort) {
         case "price-asc":
         case "price-desc": {
@@ -252,6 +290,8 @@ export class CatalogService implements OnModuleInit {
           }
           return 0;
         }
+        case "newest":
+          return b.product.publishedAt.localeCompare(a.product.publishedAt);
         case "name":
           return a.product.name.localeCompare(b.product.name, "ru");
         case "popular":
@@ -269,6 +309,10 @@ export class CatalogService implements OnModuleInit {
       total,
       page: safePage,
       pageCount,
+      // Ничего не нашлось — предлагаем близкие слова каталога.
+      ...(total === 0 && query.q
+        ? { suggestions: suggestQueries(query.q, this.searchVocabulary) }
+        : {}),
     };
   }
 

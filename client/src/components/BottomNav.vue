@@ -9,6 +9,7 @@ const tabs = [
   { name: "home", match: ["home"], to: "/", label: "Главная", icon: "🏠" },
   { name: "catalog", match: ["catalog", "catalog-category"], to: "/catalog", label: "Каталог", icon: "🛍" },
   { name: "selection", match: ["selection"], to: "/selection", label: "Корзина", icon: "🛒" },
+  { name: "orders", match: ["orders"], to: "/orders", label: "Заявки", icon: "📝" },
   { name: "stores", match: ["stores"], to: "/stores", label: "Магазины", icon: "📍" },
 ];
 </script>

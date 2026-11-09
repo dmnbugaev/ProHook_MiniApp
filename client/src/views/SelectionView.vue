@@ -5,6 +5,7 @@ import { useCatalog } from "@/composables/useCatalog";
 import { useSelection, SELECTION_LIMITS } from "@/composables/useSelection";
 import { useTelegram } from "@/composables/useTelegram";
 import { rub } from "@/lib/format";
+import { track } from "@/lib/events";
 import QuantityStepper from "@/components/QuantityStepper.vue";
 import StorePickerSheet from "@/components/StorePickerSheet.vue";
 import { randomUUID } from "@/lib/uuid";
@@ -94,6 +95,7 @@ async function submit(): Promise<void> {
     idempotencyKey = randomUUID();
     selection.clear();
     hapticNotify("success");
+    track("reservation_created", { public_id: response.publicId });
   } catch (caught) {
     formError.value =
       caught instanceof ApiError ? caught.message : "Не удалось отправить заявку";
@@ -109,6 +111,33 @@ function normalizedPhone(): string {
   if (digits.length === 11 && digits.startsWith("8")) return `7${digits.slice(1)}`;
   if (digits.length === 10) return `7${digits}`;
   return digits;
+}
+
+/**
+ * Маска на лету: +7 (999) 123-45-67. Ввод «8…» и «9…» нормализуется
+ * к +7; посторонние префиксы не ломаем — валидация на отправке всё
+ * равно требует российский номер.
+ */
+function onPhoneInput(event: Event): void {
+  const target = event.target as HTMLInputElement;
+  let digits = target.value.replace(/\D/g, "");
+  if (digits.startsWith("8")) digits = `7${digits.slice(1)}`;
+  if (digits.startsWith("9") && digits.length <= 10) digits = `7${digits}`;
+  if (!digits.startsWith("7")) {
+    phone.value = target.value;
+    return;
+  }
+  digits = digits.slice(0, 11);
+  const rest = digits.slice(1);
+  let formatted = "+7";
+  if (rest.length > 0) formatted += ` (${rest.slice(0, 3)}`;
+  if (rest.length >= 3) formatted += ")";
+  if (rest.length > 3) formatted += ` ${rest.slice(3, 6)}`;
+  if (rest.length > 6) formatted += `-${rest.slice(6, 8)}`;
+  if (rest.length > 8) formatted += `-${rest.slice(8, 10)}`;
+  phone.value = formatted;
+  // Курсор — в конец: маска перестраивает строку целиком.
+  target.setSelectionRange(formatted.length, formatted.length);
 }
 
 function onQuantityChange(productId: string, quantity: number): void {
@@ -219,11 +248,12 @@ function onQuantityChange(productId: string, quantity: number): void {
             <label for="res-phone">Телефон</label>
             <input
               id="res-phone"
-              v-model="phone"
+              :value="phone"
               type="tel"
               autocomplete="tel"
               inputmode="tel"
-              placeholder="+7 900 123-45-67"
+              placeholder="+7 (900) 123-45-67"
+              @input="onPhoneInput"
             />
           </div>
           <div class="field">

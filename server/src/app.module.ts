@@ -9,6 +9,8 @@ import { CatalogModule } from "./catalog/catalog.module";
 import { PromosModule } from "./promos/promos.module";
 import { ReservationsModule } from "./reservations/reservations.module";
 import { HealthController } from "./common/health.controller";
+import { EventsController } from "./common/events.controller";
+import { RateLimitService } from "./common/rate-limit.service";
 
 /**
  * В production NestJS раздаёт собранный Vue-клиент (../client/dist):
@@ -43,6 +45,7 @@ const clientDist = resolve(process.cwd(), "../client/dist");
     PromosModule,
     ReservationsModule,
   ],
-  controllers: [HealthController],
+  controllers: [HealthController, EventsController],
+  providers: [RateLimitService],
 })
 export class AppModule {}

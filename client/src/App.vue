@@ -1,17 +1,19 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
-import { useRoute } from "vue-router";
+import { computed, onMounted, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import { useTelegram } from "@/composables/useTelegram";
 import { useAge } from "@/composables/useAge";
 import { useSelection } from "@/composables/useSelection";
 import { loadMeta } from "@/composables/useCatalog";
 import { ensureLogin } from "@/api/client";
+import { track } from "@/lib/events";
 import AppHeader from "@/components/AppHeader.vue";
 import BottomNav from "@/components/BottomNav.vue";
 import AgeGate from "@/components/AgeGate.vue";
 
 const route = useRoute();
-const { state: telegramState, openLink } = useTelegram();
+const router = useRouter();
+const { tg, state: telegramState, openLink } = useTelegram();
 const { confirmed } = useAge();
 const selection = useSelection();
 const authFailed = ref(false);
@@ -29,6 +31,17 @@ void ensureLogin().catch(() => {
   authFailed.value = true;
 });
 void loadMeta();
+
+onMounted(() => {
+  track("app_open");
+  // Прямая ссылка на товар (t.me/<bot>/app?startapp=p_<slug>) — из
+  // «Поделиться» или кнопок бота: открываем карточку сразу.
+  const startParam = (
+    tg?.initDataUnsafe as { start_param?: string } | undefined
+  )?.start_param;
+  const deepLink = /^p[_-]([a-z0-9-]+)$/i.exec(String(startParam ?? "").trim());
+  if (deepLink) router.replace(`/product/${deepLink[1]}`);
+});
 
 const showChrome = computed(() => route.name !== undefined);
 
