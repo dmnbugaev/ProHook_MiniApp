@@ -52,6 +52,14 @@ export interface TelegramClientOptions {
   token: string;
   /** Long polling getUpdates (dev или приём кнопок без вебхука). */
   polling: boolean;
+  /**
+   * Прод-режим без polling: полный URL вебхука (…/telegram/webhook).
+   * Задаётся при запуске — регистрация самовосстанавливается после
+   * каждого рестарта, пропавшая вебхук-регистрация больше не роняет бота.
+   */
+  webhookUrl?: string;
+  /** Секрет из X-Telegram-Bot-Api-Secret-Token (без него не регистрируем). */
+  webhookSecret?: string;
   allowedUpdates?: string[];
 }
 
@@ -135,8 +143,37 @@ export class TelegramService implements OnModuleDestroy {
         this.logger.warn(`getMe: ${me.description}`);
       }
     });
+    // Прод без polling требует зарегистрированный вебхук; ставим его
+    // при каждом старте — сброшенная вручную регистрация восстанавливается
+    // сама (без неё бот молча не получал обновления).
+    if (!this.options.polling && this.options.webhookUrl) {
+      if (this.options.webhookSecret) {
+        void this.registerWebhook();
+      } else {
+        this.logger.error(
+          "webhookUrl задан, но TELEGRAM_WEBHOOK_SECRET пуст — вебхук не установлен",
+        );
+      }
+    }
     if (this.options.polling) void this.startPolling();
     return this;
+  }
+
+  /** Регистрация вебхука (идемпотентна; накопленные апдейты доставляются). */
+  private async registerWebhook(): Promise<void> {
+    const result = await this.call<true>("setWebhook", {
+      url: this.options.webhookUrl,
+      secret_token: this.options.webhookSecret,
+      allowed_updates: this.options.allowedUpdates ?? [
+        "message",
+        "callback_query",
+      ],
+    });
+    if (result.ok) {
+      this.logger.log(`Вебхук активен: ${this.options.webhookUrl}`);
+    } else {
+      this.logger.error(`setWebhook: ${result.description}`);
+    }
   }
 
   stop(): void {

@@ -18,18 +18,31 @@ import { config } from "../config/env";
   providers: [
     {
       provide: USER_TELEGRAM,
-      useFactory: () =>
-        new TelegramService({
+      useFactory: () => {
+        const base = config.webappUrl?.replace(/\/$/, "");
+        return new TelegramService({
           name: "user-bot",
           token: config.telegramBotToken,
           polling: config.telegramPolling,
+          // Прод без polling: апдейты доставляются на вебхук; сервис
+          // перерегистрирует его при каждом старте (см. registerWebhook).
+          // Только не-dev: локальные запуски делят токен с продом и не
+          // должны перекладывать вебхук на дев-секрет.
+          ...(base && !config.telegramPolling && !config.devMode
+            ? {
+                webhookUrl: `${base}/telegram/webhook`,
+                webhookSecret: config.telegramWebhookSecret,
+              }
+            : {}),
           allowedUpdates: ["message", "callback_query"],
-        }).start(),
+        }).start();
+      },
     },
     {
       provide: STAFF_TELEGRAM,
       useFactory: () => {
         const token = config.staffBotToken;
+        const base = config.webappUrl?.replace(/\/$/, "");
         if (!token) {
           return new TelegramService({
             name: "staff-bot",
@@ -44,6 +57,12 @@ import { config } from "../config/env";
           name: "staff-bot",
           token,
           polling: config.staffPolling,
+          ...(base && !config.staffPolling && !config.devMode
+            ? {
+                webhookUrl: `${base}/telegram/staff/webhook`,
+                webhookSecret: config.telegramWebhookSecret,
+              }
+            : {}),
           allowedUpdates: ["callback_query"],
         }).start();
       },
