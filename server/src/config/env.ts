@@ -77,12 +77,18 @@ export const config = {
   get telegramWebhookSecret(): string {
     return str("TELEGRAM_WEBHOOK_SECRET");
   },
+  /**
+   * По умолчанию long polling: входящие вебхуки Telegram до этого VPS
+   * нестабильны (датацентры Telegram получают Connection timed out при
+   * живом HTTPS с других направлений — замер 09.11.2026), а исходящий
+   * канал через релей надёжен. Вебхук-режим включается явно: =0.
+   */
   get telegramPolling(): boolean {
-    return bool("TELEGRAM_POLLING", false);
+    return bool("TELEGRAM_POLLING", true);
   },
   /** Polling для бота сайта (кнопки заявок); на проде — вебхук. */
   get staffPolling(): boolean {
-    return bool("TELEGRAM_STAFF_POLLING", false);
+    return bool("TELEGRAM_STAFF_POLLING", true);
   },
   get initDataTtlHours(): number {
     return int("TELEGRAM_INITDATA_TTL_HOURS", 24);

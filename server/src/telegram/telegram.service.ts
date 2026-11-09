@@ -155,7 +155,17 @@ export class TelegramService implements OnModuleDestroy {
         );
       }
     }
-    if (this.options.polling) void this.startPolling();
+    if (this.options.polling) {
+      // Зарегистрированный вебхук блокирует getUpdates (409) — снимаем
+      // его; накопленные апдейты сохраняются и забираются поллингом.
+      void this.call<true>("deleteWebhook", { drop_pending_updates: false })
+        .then((result) => {
+          if (result.ok) {
+            this.logger.log("Вебхук снят — работаем через long polling");
+          }
+        });
+      void this.startPolling();
+    }
     return this;
   }
 
