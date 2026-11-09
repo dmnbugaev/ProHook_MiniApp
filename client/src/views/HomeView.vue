@@ -4,6 +4,7 @@ import { api } from "@/api/client";
 import type { ProductListItemDto, PromoDto } from "@/lib/types";
 import { useCatalog } from "@/composables/useCatalog";
 import { useTelegram } from "@/composables/useTelegram";
+import AppIcon from "@/components/AppIcon.vue";
 import PromoCard from "@/components/PromoCard.vue";
 import ProductCard from "@/components/ProductCard.vue";
 
@@ -33,7 +34,12 @@ onMounted(async () => {
   }
 });
 
-const topCategories = computed(() => catalog.topCategories.value);
+/** Топ-8 непустых категорий — компактная витрина вместо полной стены. */
+const topCategories = computed(() =>
+  catalog.topCategories.value
+    .filter((category) => category.productCount > 0)
+    .slice(0, 8),
+);
 
 function submitSearch(): void {
   const query = searchQuery.value.trim();
@@ -46,7 +52,8 @@ function submitSearch(): void {
 <template>
   <div>
     <section class="hero">
-      <h1>Каталог сети <span class="accent">ПроХук</span></h1>
+      <span class="hero-eyebrow">Каталог сети · 18+</span>
+      <h1>Всё для <span class="accent">кальяна</span> — с резервом в магазине</h1>
       <p class="sub">
         {{
           catalog.meta.value
@@ -55,6 +62,7 @@ function submitSearch(): void {
         }}
       </p>
       <form class="search" @submit.prevent="submitSearch">
+        <AppIcon name="search" :size="19" class="search-icon" />
         <input
           v-model="searchQuery"
           type="search"
@@ -63,6 +71,7 @@ function submitSearch(): void {
         />
       </form>
       <p v-if="catalog.selectedStore.value" class="store-line">
+        <AppIcon name="pin" :size="13" :stroke-width="2" />
         Магазин:
         <b>{{ catalog.selectedStore.value.name }}</b>
       </p>
@@ -80,7 +89,10 @@ function submitSearch(): void {
     <template v-if="newest.length > 0">
       <div class="section-title">
         <h2>Новинки</h2>
-        <RouterLink class="link" to="/catalog">Весь каталог →</RouterLink>
+        <RouterLink class="link" to="/catalog">
+          Весь каталог
+          <AppIcon name="arrow-right" :size="13" :stroke-width="2.2" />
+        </RouterLink>
       </div>
       <div class="new-row">
         <ProductCard
@@ -94,7 +106,10 @@ function submitSearch(): void {
 
     <div class="section-title">
       <h2>Категории</h2>
-      <RouterLink class="link" to="/catalog">Все →</RouterLink>
+      <RouterLink class="link" to="/catalog">
+        Все
+        <AppIcon name="arrow-right" :size="13" :stroke-width="2.2" />
+      </RouterLink>
     </div>
     <div v-if="catalog.metaLoading.value" class="categories-skeleton">
       <span v-for="index in 6" :key="index" class="skeleton cat-skeleton" />
@@ -107,7 +122,9 @@ function submitSearch(): void {
         class="category"
       >
         <span class="category-name">{{ category.name }}</span>
-        <span class="category-count">{{ category.productCount }}</span>
+        <span class="category-count">{{
+          category.productCount.toLocaleString("ru-RU")
+        }}</span>
       </RouterLink>
     </div>
     <p v-if="catalog.metaError.value" class="hint-text">
@@ -118,10 +135,22 @@ function submitSearch(): void {
       <h2>Как это работает</h2>
     </div>
     <ol class="steps">
-      <li>Выберите магазин — цены и наличие зависят от точки.</li>
-      <li>Соберите корзину кнопкой «+».</li>
-      <li>Отправьте заявку на резерв — статус придёт в этот чат с ботом.</li>
-      <li>Заберите покупку в магазине (18+, оплата на месте).</li>
+      <li>
+        <span class="step-num">1</span>
+        <span>Выберите магазин — цены и наличие зависят от точки.</span>
+      </li>
+      <li>
+        <span class="step-num">2</span>
+        <span>Соберите корзину кнопкой «+».</span>
+      </li>
+      <li>
+        <span class="step-num">3</span>
+        <span>Отправьте заявку на резерв — статус придёт в этот чат с ботом.</span>
+      </li>
+      <li>
+        <span class="step-num">4</span>
+        <span>Заберите покупку в магазине (18+, оплата на месте).</span>
+      </li>
     </ol>
   </div>
 </template>
@@ -130,23 +159,49 @@ function submitSearch(): void {
 .hero {
   padding-top: var(--space-4);
 }
+.hero-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--tg-hint);
+  background: var(--tg-bg-secondary);
+  border-radius: 999px;
+  padding: 5px 11px;
+  margin-bottom: var(--space-3);
+}
 h1 {
-  font-size: 28px;
+  font-size: 27px;
   line-height: 1.15;
   margin: 0 0 var(--space-2);
   font-weight: 900;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.015em;
 }
 .accent {
   background: var(--brand-accent);
   color: #000;
-  padding: 0 5px;
-  border-radius: 6px;
+  padding: 0 6px;
+  border-radius: 7px;
+  box-shadow: 2px 2px 0 0 rgba(0, 0, 0, 0.85);
+  white-space: nowrap;
 }
 .sub {
   color: var(--tg-hint);
   font-size: 14px;
   margin: 0 0 var(--space-4);
+}
+.search {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.search-icon {
+  position: absolute;
+  left: 14px;
+  color: var(--tg-hint);
+  pointer-events: none;
 }
 .search input {
   width: 100%;
@@ -155,17 +210,25 @@ h1 {
   color: var(--tg-text);
   background: var(--tg-bg-secondary);
   border: 1.5px solid transparent;
-  border-radius: var(--radius-control);
-  padding: 13px 16px;
+  border-radius: 12px;
+  padding: 13px 16px 13px 44px;
   outline: none;
+  transition: border-color var(--duration-fast) ease;
 }
 .search input:focus {
-  border-color: var(--brand-accent-soft);
+  border-color: var(--tg-separator);
+  box-shadow: var(--focus-ring);
+}
+.search input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
 }
 .store-line {
   margin: var(--space-3) 0 0;
   font-size: 13px;
   color: var(--tg-hint);
+  display: flex;
+  align-items: center;
+  gap: 5px;
 }
 .promo-row {
   display: flex;
@@ -189,7 +252,7 @@ h1 {
   display: none;
 }
 .new-card {
-  flex: 0 0 150px;
+  flex: 0 0 156px;
   scroll-snap-align: start;
 }
 .categories {
@@ -203,8 +266,9 @@ h1 {
   gap: var(--space-2);
 }
 .cat-skeleton {
-  height: 64px;
+  height: 72px;
 }
+/* Плитка категории — как в «Бункере»: имя и счётчик, без лишнего. */
 .category {
   display: flex;
   flex-direction: column;
@@ -215,6 +279,14 @@ h1 {
   padding: 12px 14px;
   color: inherit;
   text-decoration: none;
+  box-shadow: var(--shadow-card);
+  transition:
+    border-color var(--duration-fast) ease,
+    transform var(--duration-fast) ease;
+}
+.category:active {
+  transform: scale(0.98);
+  border-color: var(--brand-ink);
 }
 .category-name {
   font-weight: 700;
@@ -227,13 +299,39 @@ h1 {
 }
 .category-count {
   font-size: 12px;
+  font-weight: 700;
   color: var(--tg-hint);
+  font-variant-numeric: tabular-nums;
 }
 .steps {
   margin: 0;
-  padding-left: 20px;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.steps li {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
   color: var(--tg-hint);
   font-size: 14px;
-  line-height: 1.7;
+  line-height: 1.5;
+}
+.step-num {
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--brand-accent);
+  color: #000;
+  font-size: 13px;
+  font-weight: 800;
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 1.5px rgba(0, 0, 0, 0.85);
+  margin-top: -1px;
 }
 </style>

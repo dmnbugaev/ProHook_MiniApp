@@ -6,6 +6,7 @@ import type { ProductsPageDto } from "@/lib/types";
 import { useCatalog } from "@/composables/useCatalog";
 import { useTelegram } from "@/composables/useTelegram";
 import { track } from "@/lib/events";
+import AppIcon from "@/components/AppIcon.vue";
 import ProductCard from "@/components/ProductCard.vue";
 
 const props = defineProps<{ categorySlug?: string }>();
@@ -152,6 +153,7 @@ function openCategory(slug?: string): void {
     </div>
 
     <form class="search" @submit.prevent="reload">
+      <AppIcon name="search" :size="19" class="search-icon" />
       <input
         v-model="q"
         type="search"
@@ -204,13 +206,13 @@ function openCategory(slug?: string): void {
 
     <p v-if="error" class="hint-text error">{{ error }}</p>
 
-    <div v-if="loading" class="list-skeleton">
+    <div v-if="loading" class="grid-skeleton">
       <span v-for="index in 6" :key="index" class="skeleton" />
     </div>
 
     <template v-else>
       <div v-if="items.length === 0" class="empty-state">
-        <div class="icon">🔍</div>
+        <div class="icon"><AppIcon name="search-x" :size="30" /></div>
         <p v-if="q">По запросу «{{ q }}» ничего не нашлось.</p>
         <p v-else>В этой категории пока нет товаров.</p>
         <div v-if="q && suggestions.length > 0" class="suggest">
@@ -232,7 +234,7 @@ function openCategory(slug?: string): void {
         </button>
       </div>
 
-      <div v-else class="list">
+      <div v-else class="grid">
         <ProductCard
           v-for="product in items"
           :key="product.id"
@@ -247,7 +249,7 @@ function openCategory(slug?: string): void {
         :disabled="loadingMore"
         @click="loadMore"
       >
-        {{ loadingMore ? "Загружаю…" : `Показать ещё (${(pageCount - page) * 20})` }}
+        {{ loadingMore ? "Загружаю…" : "Показать ещё" }}
       </button>
     </template>
   </div>
@@ -289,7 +291,7 @@ function openCategory(slug?: string): void {
 .available-toggle input {
   width: 18px;
   height: 18px;
-  accent-color: var(--brand-accent);
+  accent-color: var(--brand-ink);
   flex-shrink: 0;
 }
 .meta-hint {
@@ -308,7 +310,16 @@ function openCategory(slug?: string): void {
   flex-wrap: wrap;
 }
 .search {
-  margin: var(--space-3) 0;
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin: var(--space-3) 0 var(--space-1);
+}
+.search-icon {
+  position: absolute;
+  left: 14px;
+  color: var(--tg-hint);
+  pointer-events: none;
 }
 .search input {
   width: 100%;
@@ -317,12 +328,17 @@ function openCategory(slug?: string): void {
   color: var(--tg-text);
   background: var(--tg-bg-secondary);
   border: 1.5px solid transparent;
-  border-radius: var(--radius-control);
-  padding: 12px 16px;
+  border-radius: 12px;
+  padding: 12px 16px 12px 44px;
   outline: none;
+  transition: border-color var(--duration-fast) ease;
 }
 .search input:focus {
   border-color: var(--brand-accent-soft);
+  box-shadow: var(--focus-ring);
+}
+.search input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
 }
 .chip-count {
   opacity: 0.55;
@@ -332,25 +348,32 @@ function openCategory(slug?: string): void {
 .sort {
   font-family: inherit;
   font-size: 13px;
+  font-weight: 600;
   color: var(--tg-text);
   background: var(--tg-bg-secondary);
-  border: none;
+  border: 1.5px solid transparent;
   border-radius: var(--radius-control);
-  padding: 8px 10px;
+  padding: 9px 10px;
   outline: none;
 }
 .error {
   color: #ff3b30;
 }
-.list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
+/* Сетка каталога — как в мини-приложении «Бункера»: две колонки
+   безрамочных карточек, фото-окна задают ритм. */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--space-3);
+  row-gap: var(--space-5);
 }
-.list-skeleton {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
+.grid-skeleton {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+.grid-skeleton .skeleton {
+  min-height: 250px;
 }
 .load-more {
   margin-top: var(--space-4);

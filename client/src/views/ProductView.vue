@@ -13,6 +13,7 @@ import { useCatalog } from "@/composables/useCatalog";
 import { useSelection } from "@/composables/useSelection";
 import { useTelegram } from "@/composables/useTelegram";
 import { track } from "@/lib/events";
+import AppIcon from "@/components/AppIcon.vue";
 import QuantityStepper from "@/components/QuantityStepper.vue";
 
 const props = defineProps<{ slug: string }>();
@@ -178,6 +179,14 @@ const routeStoreHint = computed(() =>
     ? `в «${catalog.selectedStore.value.name}»`
     : "во всех магазинах",
 );
+
+/** «в 1 магазине / в 2 магазинах / в 5 магазинах». */
+function storesWord(count: number): string {
+  const mod10 = count % 10;
+  const mod100 = count % 100;
+  if (mod10 === 1 && mod100 !== 11) return "магазине";
+  return "магазинах";
+}
 </script>
 
 <template>
@@ -189,7 +198,7 @@ const routeStoreHint = computed(() =>
     </div>
 
     <div v-else-if="error" class="empty-state">
-      <div class="icon">😕</div>
+      <div class="icon"><AppIcon name="frown" :size="30" /></div>
       <p>{{ error }}</p>
       <RouterLink class="btn quiet small" to="/catalog">В каталог</RouterLink>
     </div>
@@ -223,6 +232,14 @@ const routeStoreHint = computed(() =>
         <span v-if="product.imageCount > 1" class="gallery-count">
           {{ galleryIndex }} / {{ product.imageCount }}
         </span>
+        <div v-if="product.imageCount > 1" class="gallery-dots">
+          <span
+            v-for="index in product.imageCount"
+            :key="index"
+            class="gallery-dot"
+            :class="{ active: index === galleryIndex }"
+          />
+        </div>
       </div>
 
       <h1 class="title">{{ product.name }}</h1>
@@ -242,7 +259,8 @@ const routeStoreHint = computed(() =>
           Выберите магазин, чтобы увидеть точную цену и наличие.
         </p>
         <p v-if="product.availableStoresCount > 0" class="hint-text">
-          Доступно в {{ product.availableStoresCount }} магазинах сети.
+          Доступно в {{ product.availableStoresCount }}
+          {{ storesWord(product.availableStoresCount) }} сети.
         </p>
 
         <div
@@ -265,7 +283,8 @@ const routeStoreHint = computed(() =>
           <RouterLink to="/selection">Открыть корзину →</RouterLink>
         </p>
         <button class="share-btn" type="button" @click="shareProduct">
-          ↗ Поделиться товаром
+          <AppIcon name="share" :size="15" :stroke-width="2" />
+          Поделиться товаром
         </button>
       </div>
 
@@ -319,9 +338,10 @@ const routeStoreHint = computed(() =>
         </li>
       </ul>
 
-      <p class="legal-note hint-text">
+      <p class="legal-note">
+        <span class="legal-badge">18+</span>
         Продажа, проверка возраста и оплата — только в магазине. Заявка на
-        резерв не является онлайн-покупкой. 18+
+        резерв не является онлайн-покупкой.
       </p>
     </article>
   </div>
@@ -364,26 +384,55 @@ const routeStoreHint = computed(() =>
 .gallery-count {
   position: absolute;
   right: 10px;
-  bottom: 10px;
+  top: 10px;
   background: rgb(0 0 0 / 60%);
   color: #fff;
   font-size: 11px;
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
   border-radius: 999px;
   padding: 3px 9px;
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+.gallery-dots {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 10px;
+  display: flex;
+  justify-content: center;
+  gap: 5px;
+  pointer-events: none;
+}
+.gallery-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 22%);
+  transition: background var(--duration-fast) ease, width var(--duration-fast) ease;
+}
+.gallery-dot.active {
+  background: #000;
+  width: 16px;
 }
 .crumbs {
   font-size: 13px;
   color: var(--tg-hint);
   margin: var(--space-2) 0 6px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 .crumb-sep {
-  margin: 0 6px;
+  color: var(--tg-separator);
 }
 .title {
   font-size: 22px;
   font-weight: 800;
   line-height: 1.25;
+  letter-spacing: -0.01em;
   margin: 0 0 4px;
 }
 .sku {
@@ -391,12 +440,14 @@ const routeStoreHint = computed(() =>
   color: var(--tg-hint);
   margin: 0 0 var(--space-3);
 }
+/* Главный коммерческий блок страницы: рамка + тень бренда. */
 .price-card {
   background: var(--tg-section);
-  border: 1px solid var(--tg-separator);
+  border: 2px solid var(--brand-ink);
   border-radius: var(--radius-card);
   padding: var(--space-4);
   margin-bottom: var(--space-3);
+  box-shadow: var(--shadow-hard);
 }
 .price-row {
   display: flex;
@@ -406,8 +457,9 @@ const routeStoreHint = computed(() =>
   flex-wrap: wrap;
 }
 .price {
-  font-size: 24px;
+  font-size: 26px;
   font-weight: 900;
+  letter-spacing: -0.01em;
 }
 .buy-row {
   display: flex;
@@ -426,8 +478,15 @@ const routeStoreHint = computed(() =>
   font-size: 14px;
   color: var(--tg-hint);
 }
+.in-list a {
+  font-weight: 700;
+  white-space: nowrap;
+}
 .share-btn {
   margin-top: var(--space-3);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   background: none;
   border: none;
   padding: 0;
@@ -446,17 +505,30 @@ const routeStoreHint = computed(() =>
 .specs {
   display: grid;
   grid-template-columns: auto 1fr;
-  gap: 8px var(--space-3);
+  gap: 0 var(--space-3);
   margin: 0;
   font-size: 14px;
+  background: var(--tg-section);
+  border: 1px solid var(--tg-separator);
+  border-radius: var(--radius-card);
+  padding: var(--space-3) var(--space-4);
+  box-shadow: var(--shadow-card);
 }
 .specs dt {
   color: var(--tg-hint);
+  padding: 8px 0;
+  border-bottom: 1px solid var(--tg-separator);
 }
 .specs dd {
   margin: 0;
   font-weight: 600;
   text-align: right;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--tg-separator);
+}
+.specs dt:nth-last-of-type(1),
+.specs dd:last-of-type {
+  border-bottom: none;
 }
 .offers {
   list-style: none;
@@ -473,12 +545,13 @@ const routeStoreHint = computed(() =>
   background: var(--tg-section);
   border: 1px solid var(--tg-separator);
   border-radius: var(--radius-control);
-  padding: 10px 12px;
+  padding: 11px 14px;
   font-size: 14px;
+  box-shadow: var(--shadow-card);
 }
 .offer.current {
-  border-color: var(--brand-ink);
-  box-shadow: inset 0 0 0 1.5px var(--brand-ink);
+  border: 1.5px solid var(--brand-ink);
+  box-shadow: var(--shadow-hard-sm);
 }
 .offer.absent {
   opacity: 0.55;
@@ -489,12 +562,35 @@ const routeStoreHint = computed(() =>
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-weight: 600;
 }
 .offer-price {
-  font-weight: 700;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .legal-note {
   margin-top: var(--space-6);
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--tg-hint);
+  line-height: 1.5;
+}
+.legal-badge {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 7px;
+  background: var(--tg-bg-secondary);
+  border: 1.5px solid var(--tg-hint);
+  color: var(--tg-hint);
+  font-size: 12px;
+  font-weight: 800;
 }
 </style>

@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from "vue";
 import { useCatalog } from "@/composables/useCatalog";
 import { useTelegram } from "@/composables/useTelegram";
+import AppIcon from "@/components/AppIcon.vue";
 
 const catalog = useCatalog();
 const { hapticSelect, openLink } = useTelegram();
@@ -55,13 +56,21 @@ function openMap(storeName: string, address?: string): void {
     </div>
 
     <div class="stores">
-      <div v-for="store in cityStores" :key="store.id" class="store card">
+      <div
+        v-for="store in cityStores"
+        :key="store.id"
+        class="store card"
+        :class="{ current: catalog.storeId.value === store.id }"
+      >
         <div class="store-main">
           <span class="store-name">{{ store.name }}</span>
           <span v-if="store.address" class="store-address">
             {{ cityName }}{{ store.address ? `, ${store.address}` : "" }}
           </span>
-          <span v-if="store.hours" class="store-hours">🕒 {{ store.hours }}</span>
+          <span v-if="store.hours" class="store-hours">
+            <AppIcon name="clock" :size="13" :stroke-width="2" />
+            {{ store.hours }}
+          </span>
         </div>
         <div class="store-actions">
           <button
@@ -74,7 +83,7 @@ function openMap(storeName: string, address?: string): void {
             @click="pick(store.id)"
           >
             {{
-              catalog.storeId.value === store.id ? "Выбран ✓" : "Выбрать"
+              catalog.storeId.value === store.id ? "Выбран" : "Выбрать"
             }}
           </button>
           <button
@@ -82,6 +91,7 @@ function openMap(storeName: string, address?: string): void {
             type="button"
             @click="openMap(store.name, store.address)"
           >
+            <AppIcon name="pin" :size="14" :stroke-width="2" />
             На карте
           </button>
         </div>
@@ -92,15 +102,23 @@ function openMap(storeName: string, address?: string): void {
       <h2>Сеть ПроХук</h2>
     </div>
     <div v-if="contacts" class="contacts card">
-      <a :href="contacts.phoneHref">{{ contacts.phone }}</a>
-      <a :href="`mailto:${contacts.email}`">{{ contacts.email }}</a>
+      <a class="contact-row" :href="contacts.phoneHref">
+        <AppIcon name="phone" :size="16" :stroke-width="1.8" />
+        {{ contacts.phone }}
+      </a>
+      <a class="contact-row" :href="`mailto:${contacts.email}`">
+        <AppIcon name="mail" :size="16" :stroke-width="1.8" />
+        {{ contacts.email }}
+      </a>
       <button class="link-btn" type="button" @click="openLink(contacts.vk)">
+        <AppIcon name="external" :size="15" :stroke-width="1.8" />
         Сообщество ВКонтакте
       </button>
       <button class="link-btn" type="button" @click="openLink(contacts.telegram)">
+        <AppIcon name="external" :size="15" :stroke-width="1.8" />
         Канал в Telegram
       </button>
-      <span class="hint-text">{{ contacts.hours }}</span>
+      <span class="hint-text contacts-hours">{{ contacts.hours }}</span>
     </div>
 
     <div v-if="seller" class="section-title">
@@ -122,6 +140,7 @@ function openMap(storeName: string, address?: string): void {
 .title {
   font-size: 22px;
   font-weight: 900;
+  letter-spacing: -0.01em;
   margin: var(--space-2) 0 var(--space-2);
 }
 .stores {
@@ -135,6 +154,11 @@ function openMap(storeName: string, address?: string): void {
   justify-content: space-between;
   gap: var(--space-3);
   padding: 14px;
+  border-left: 4px solid transparent;
+}
+/* Выбранный магазин — жёлтая дорожка слева. */
+.store.current {
+  border-left-color: var(--brand-accent);
 }
 .store-main {
   display: flex;
@@ -152,6 +176,10 @@ function openMap(storeName: string, address?: string): void {
 .store-hours {
   font-size: 12px;
   color: var(--tg-hint);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 2px;
 }
 .store-actions {
   display: flex;
@@ -165,14 +193,29 @@ function openMap(storeName: string, address?: string): void {
   gap: var(--space-2);
   font-size: 15px;
 }
+.contact-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+}
 .link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
   background: none;
   border: none;
   padding: 0;
   color: var(--tg-link);
   font-size: 15px;
+  font-weight: 600;
   text-align: left;
   cursor: pointer;
+}
+.contacts-hours {
+  border-top: 1px solid var(--tg-separator);
+  padding-top: var(--space-2);
+  margin-top: var(--space-1);
 }
 .legal {
   display: flex;

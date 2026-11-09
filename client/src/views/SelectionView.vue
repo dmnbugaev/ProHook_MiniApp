@@ -6,6 +6,7 @@ import { useSelection, SELECTION_LIMITS } from "@/composables/useSelection";
 import { useTelegram } from "@/composables/useTelegram";
 import { rub } from "@/lib/format";
 import { track } from "@/lib/events";
+import AppIcon from "@/components/AppIcon.vue";
 import QuantityStepper from "@/components/QuantityStepper.vue";
 import StorePickerSheet from "@/components/StorePickerSheet.vue";
 import { randomUUID } from "@/lib/uuid";
@@ -150,7 +151,9 @@ function onQuantityChange(productId: string, quantity: number): void {
   <div>
     <!-- Успешно созданная заявка -->
     <div v-if="createdId" class="success card">
-      <div class="success-icon">✅</div>
+      <div class="success-icon">
+        <AppIcon name="check" :size="30" :stroke-width="2.6" />
+      </div>
       <h1>Заявка {{ createdId }} принята</h1>
       <p>
         Мы отправили её в магазин. Бот напишет вам в этот чат, когда резерв
@@ -168,7 +171,7 @@ function onQuantityChange(productId: string, quantity: number): void {
       <h1 class="title">Корзина</h1>
 
       <div v-if="selection.items.value.length === 0" class="empty-state">
-        <div class="icon">🛒</div>
+        <div class="icon"><AppIcon name="cart" :size="30" /></div>
         <p>
           Корзина пуста. Добавьте товары из каталога кнопкой «+» — и отправьте
           запрос на резерв в удобный магазин.
@@ -205,7 +208,7 @@ function onQuantityChange(productId: string, quantity: number): void {
                 aria-label="Убрать"
                 @click="selection.remove(item.productId)"
               >
-                ✕
+                <AppIcon name="x" :size="15" :stroke-width="2.2" />
               </button>
             </div>
           </div>
@@ -233,7 +236,7 @@ function onQuantityChange(productId: string, quantity: number): void {
               Сервер перепроверит наличие по данным склада
             </span>
           </template>
-          <span class="caret">▾</span>
+          <span class="caret"><AppIcon name="chevron-down" :size="16" :stroke-width="2.2" /></span>
         </button>
 
         <div class="section-title">
@@ -307,6 +310,7 @@ function onQuantityChange(productId: string, quantity: number): void {
 .title {
   font-size: 22px;
   font-weight: 900;
+  letter-spacing: -0.01em;
   margin: var(--space-2) 0 var(--space-3);
 }
 .items {
@@ -340,11 +344,13 @@ function onQuantityChange(productId: string, quantity: number): void {
 .item-meta {
   font-size: 12px;
   color: var(--tg-hint);
+  font-variant-numeric: tabular-nums;
 }
 .item-controls {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  align-self: center;
+  gap: var(--space-3);
 }
 .remove {
   width: 32px;
@@ -352,9 +358,18 @@ function onQuantityChange(productId: string, quantity: number): void {
   border: none;
   background: transparent;
   color: var(--tg-hint);
-  font-size: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
+  border-radius: 999px;
+  transition: background var(--duration-fast) ease;
 }
+.remove:active {
+  background: color-mix(in srgb, #ff3b30 14%, transparent);
+  color: #ff3b30;
+}
+/* Итоговая строка корзины. */
 .totals {
   display: flex;
   flex-wrap: wrap;
@@ -367,6 +382,8 @@ function onQuantityChange(productId: string, quantity: number): void {
   margin-left: auto;
   font-weight: 800;
   color: var(--tg-text);
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
 }
 .store-select {
   position: relative;
@@ -376,7 +393,11 @@ function onQuantityChange(productId: string, quantity: number): void {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding-right: 40px;
+  padding-right: 44px;
+  transition: border-color var(--duration-fast) ease;
+}
+.store-select:active {
+  border-color: var(--brand-ink);
 }
 .store-name {
   font-weight: 700;
@@ -384,15 +405,16 @@ function onQuantityChange(productId: string, quantity: number): void {
 .store-name.placeholder {
   color: var(--tg-link);
 }
+/* Шеврон выровнен по первой строке карточки — рядом с «Выберите магазин». */
 .caret {
   position: absolute;
-  right: 16px;
-  top: 50%;
-  transform: translateY(-50%);
+  right: 14px;
+  top: 15px;
   color: var(--tg-hint);
+  display: inline-flex;
 }
 .account-line {
-  margin: 0 0 var(--space-3);
+  margin: 0 0 var(--space-4);
 }
 .form {
   margin-top: var(--space-2);
@@ -411,7 +433,7 @@ function onQuantityChange(productId: string, quantity: number): void {
   width: 18px;
   height: 18px;
   margin-top: 2px;
-  accent-color: #000;
+  accent-color: var(--brand-ink);
   flex-shrink: 0;
 }
 .form-error {
@@ -427,12 +449,22 @@ function onQuantityChange(productId: string, quantity: number): void {
 }
 .success {
   text-align: center;
-  padding: var(--space-8) var(--space-4);
+  padding: var(--space-6) var(--space-4);
   margin-top: var(--space-4);
+  border: 2px solid var(--brand-ink);
+  box-shadow: var(--shadow-hard);
 }
 .success-icon {
-  font-size: 48px;
-  margin-bottom: var(--space-3);
+  width: 64px;
+  height: 64px;
+  margin: 0 auto var(--space-3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--brand-accent);
+  border: 2px solid rgba(0, 0, 0, 0.85);
+  color: #000;
 }
 .success h1 {
   font-size: 20px;

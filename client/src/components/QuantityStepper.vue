@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useTelegram } from "@/composables/useTelegram";
+import AppIcon from "@/components/AppIcon.vue";
 
 defineProps<{
   quantity: number;
@@ -27,7 +28,7 @@ function step(delta: number, max: number, current: number): void {
       aria-label="Уменьшить"
       @click="step(-1, max, quantity)"
     >
-      −
+      <AppIcon name="minus" :size="size === 'large' ? 18 : 15" :stroke-width="2.4" />
     </button>
     <span class="value">{{ quantity }}</span>
     <button
@@ -37,41 +38,54 @@ function step(delta: number, max: number, current: number): void {
       aria-label="Увеличить"
       @click="step(1, max, quantity)"
     >
-      +
+      <AppIcon name="plus" :size="size === 'large' ? 18 : 15" :stroke-width="2.4" />
     </button>
   </div>
 </template>
 
 <style scoped>
+/* Монолитная пилюля: рамка общая, кнопки внутри. */
 .stepper {
   display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
+  align-items: stretch;
+  border: 1.5px solid var(--tg-separator);
+  border-radius: 999px;
+  background: var(--tg-section);
+  overflow: hidden;
 }
 .step {
-  width: 34px;
-  height: 34px;
-  border: 1.5px solid var(--brand-ink);
-  border-radius: var(--radius-control);
-  background: var(--tg-section);
+  width: 36px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
   color: var(--tg-text);
-  font-size: 18px;
-  font-weight: 700;
-  line-height: 1;
   cursor: pointer;
+  transition: background var(--duration-fast) ease;
+}
+.step:active:not(:disabled) {
+  background: color-mix(in srgb, var(--tg-text) 9%, transparent);
 }
 .step:disabled {
-  opacity: 0.35;
+  opacity: 0.3;
   pointer-events: none;
 }
 .value {
-  min-width: 24px;
-  text-align: center;
-  font-weight: 700;
+  min-width: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
 }
 .large .step {
-  width: 44px;
-  height: 44px;
-  font-size: 22px;
+  width: 46px;
+  height: 46px;
+}
+.large .value {
+  min-width: 44px;
+  font-size: 18px;
 }
 </style>

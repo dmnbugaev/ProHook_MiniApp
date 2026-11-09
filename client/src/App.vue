@@ -10,6 +10,7 @@ import { track } from "@/lib/events";
 import AppHeader from "@/components/AppHeader.vue";
 import BottomNav from "@/components/BottomNav.vue";
 import AgeGate from "@/components/AgeGate.vue";
+import AppIcon from "@/components/AppIcon.vue";
 
 const route = useRoute();
 const router = useRouter();
@@ -62,7 +63,7 @@ function reload(): void {
            авторизация initData невозможна (прод без DEV_MODE). -->
       <div v-if="authFailed && !telegramState.insideTelegram" class="telegram-only">
         <div class="card">
-          <div class="icon">🤖</div>
+          <div class="icon"><AppIcon name="bot" :size="34" /></div>
           <h1>Приложение работает в Telegram</h1>
           <p>
             Каталог ПроХук открывается внутри Telegram — по кнопке бота
@@ -76,7 +77,7 @@ function reload(): void {
       <!-- Внутри Telegram, но авторизация не прошла — предлагаем повтор. -->
       <div v-else-if="authFailed" class="telegram-only">
         <div class="card">
-          <div class="icon">😔</div>
+          <div class="icon"><AppIcon name="frown" :size="34" /></div>
           <h1>Не удалось войти</h1>
           <p>
             Telegram не передал данные сессии. Закройте и откройте
@@ -112,10 +113,19 @@ function reload(): void {
   max-width: 360px;
   width: 100%;
   text-align: center;
+  border: 2px solid var(--brand-ink);
+  box-shadow: var(--shadow-hard);
 }
 .telegram-only .icon {
-  font-size: 44px;
-  margin-bottom: var(--space-3);
+  width: 64px;
+  height: 64px;
+  margin: 0 auto var(--space-3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 18px;
+  background: var(--tg-bg-secondary);
+  color: var(--tg-hint);
 }
 .telegram-only h1 {
   font-size: 20px;

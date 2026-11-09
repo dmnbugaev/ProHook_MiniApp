@@ -11,7 +11,13 @@ import { useSelection } from "@/composables/useSelection";
 import { apiUrl } from "@/api/client";
 import { useTelegram } from "@/composables/useTelegram";
 import { track } from "@/lib/events";
+import AppIcon from "@/components/AppIcon.vue";
 
+/**
+ * Карточка товара каталога — безрамочная (по образцу мини-приложения
+ * «Бункера»): фото-окно строит сетку, текст ниже без коробки, действие —
+ * жёлтая кнопка во всю ширину, прижатая к низу. Фирменные цвета ПроХука.
+ */
 const props = defineProps<{ product: ProductListItemDto }>();
 
 const selection = useSelection();
@@ -22,6 +28,14 @@ const priceFrom = computed(() => !props.product.offer);
 const availability = computed<Availability>(
   () => props.product.offer?.availability ?? "unknown",
 );
+const soldOut = computed(() => availabilityCap(availability.value) === 0);
+const inList = computed(() => selection.quantityOf(props.product.id));
+
+/** Монограмма — первая буква названия для товара без фото. */
+const monogram = computed(() => {
+  const letter = props.product.name.trim().match(/[a-zа-яё]/i);
+  return (letter?.[0] ?? "?").toLocaleUpperCase("ru");
+});
 
 const availabilityClass = computed(() => {
   switch (availability.value) {
@@ -36,8 +50,6 @@ const availabilityClass = computed(() => {
       return "";
   }
 });
-
-const inList = computed(() => selection.quantityOf(props.product.id));
 
 function addToSelection(): void {
   const result = selection.add(
@@ -66,140 +78,240 @@ function hideImage(event: Event): void {
 </script>
 
 <template>
-  <article class="product">
-    <RouterLink :to="`/product/${product.slug}`" class="thumb-link">
+  <article class="product" :class="{ 'product--soon': soldOut }">
+    <RouterLink :to="`/product/${product.slug}`" class="visual">
+      <span class="plate" aria-hidden="true">
+        <span v-if="!product.hasImage" class="glyph">{{ monogram }}</span>
+      </span>
       <img
         v-if="product.hasImage"
         :src="apiUrl(`api/products/${product.slug}/image/0`)"
         :alt="product.name"
-        class="thumb"
+        class="photo"
         loading="lazy"
         @error="hideImage"
       />
-      <span v-if="!product.hasImage" class="thumb placeholder" aria-hidden="true">
-        📦
-      </span>
+      <span v-if="soldOut" class="soon">Нет в наличии</span>
     </RouterLink>
-    <RouterLink :to="`/product/${product.slug}`" class="info">
-      <span class="name">{{ product.name }}</span>
-      <span v-if="product.categoryName" class="category">
-        {{ product.categoryName }}
+    <div class="body">
+      <!-- Строки тела резервируют высоту: карточки в сетке ровные. -->
+      <p class="category">
+        {{ product.categoryName || "\u00A0" }}
+      </p>
+      <h3 class="name">
+        <RouterLink :to="`/product/${product.slug}`">{{ product.name }}</RouterLink>
+      </h3>
+      <p class="availability" :class="availabilityClass">
+        {{ AVAILABILITY_LABELS[availability] }}
+      </p>
+      <p class="price">
+        <template v-if="priceFrom && price">от </template>{{ rub(price)
+        }}<span v-if="product.unit" class="price-unit"> / {{ product.unit }}</span>
+      </p>
+      <RouterLink
+        v-if="inList > 0"
+        to="/selection"
+        class="select select--active"
+      >
+        <AppIcon name="check" :size="14" :stroke-width="2.8" />
+        В корзине<template v-if="inList > 1"> · {{ inList }}</template>
+      </RouterLink>
+      <button
+        v-else-if="!soldOut"
+        type="button"
+        class="select"
+        @click.stop="addToSelection"
+      >
+        <AppIcon name="plus" :size="15" :stroke-width="2.4" />
+        В корзину
+      </button>
+      <span v-else class="select select--disabled" aria-hidden="true">
+        Нет в наличии
       </span>
-      <span class="bottom">
-        <span class="price">
-          <template v-if="priceFrom && price">от </template>{{ rub(price) }}
-          <template v-if="product.unit"> / {{ product.unit }}</template>
-        </span>
-        <span class="badge" :class="availabilityClass">
-          {{ AVAILABILITY_LABELS[availability] }}
-          <template v-if="inList"> · в корзине {{ inList }} шт.</template>
-        </span>
-      </span>
-    </RouterLink>
-    <button
-      v-if="availabilityCap(availability) > 0"
-      class="add"
-      type="button"
-      :aria-label="`Добавить ${product.name} в корзину`"
-      @click.stop="addToSelection"
-    >
-      +
-    </button>
-    <span v-else class="add disabled" aria-hidden="true">—</span>
+    </div>
   </article>
 </template>
 
 <style scoped>
 .product {
   display: flex;
-  align-items: flex-start;
-  gap: var(--space-3);
-  background: var(--tg-section);
-  border: 1px solid var(--tg-separator);
-  border-radius: var(--radius-card);
-  padding: 10px;
+  flex-direction: column;
+  min-width: 0;
 }
-.thumb-link {
-  flex-shrink: 0;
-  width: 64px;
-  height: 64px;
-  border-radius: var(--radius-control);
+/* Фото-окно строит сетку: квадрат, лёгкая подложка, скругление. */
+.visual {
+  position: relative;
+  display: block;
+  aspect-ratio: 1;
+  border-radius: var(--radius-card);
   overflow: hidden;
   background: var(--tg-bg-secondary);
+  border: 1px solid var(--tg-separator);
 }
-.thumb {
-  width: 64px;
-  height: 64px;
-  object-fit: cover;
+.photo {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
   display: block;
 }
-.thumb.placeholder {
-  display: inline-flex;
+.plate {
+  position: absolute;
+  inset: 0;
+  display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 22px;
-  opacity: 0.5;
 }
-.info {
-  flex: 1;
-  min-width: 0;
+.glyph {
+  font-size: 44px;
+  font-weight: 900;
+  color: color-mix(in srgb, var(--tg-hint) 45%, transparent);
+  line-height: 1;
+  user-select: none;
+}
+/* Плашка поверх фото: только «Нет в наличии». */
+.soon {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  background: rgb(0 0 0 / 78%);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 7px;
+  padding: 3px 9px;
+}
+.product--soon .visual {
+  opacity: 0.82;
+}
+.body {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  color: inherit;
-  text-decoration: none;
+  padding-top: var(--space-2);
+  flex: 1;
+}
+.category {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--tg-hint);
+  min-height: 15px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .name {
+  margin: 0;
+  font-size: 13.5px;
   font-weight: 600;
-  font-size: 15px;
   line-height: 1.35;
+  min-height: 2.7em;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.category {
-  font-size: 12px;
+.name a {
+  color: inherit;
+  text-decoration: none;
+}
+.availability {
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 600;
   color: var(--tg-hint);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 16px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.bottom {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  margin-top: 2px;
+.availability::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor;
+  flex-shrink: 0;
+}
+.availability.ok {
+  color: #1e8e3e;
+}
+.availability.low {
+  color: #b25000;
+}
+.availability.none {
+  color: #c1271d;
+}
+:root.dark .availability.ok {
+  color: #5ce27f;
+}
+:root.dark .availability.low {
+  color: #ffb25e;
+}
+:root.dark .availability.none {
+  color: #ff7a70;
 }
 .price {
-  font-weight: 800;
+  margin: 0;
   font-size: 15px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  color: var(--tg-text);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.add {
-  align-self: flex-start;
-  width: 40px;
-  height: 40px;
-  flex-shrink: 0;
+.price-unit {
+  font-weight: 400;
+  color: var(--tg-hint);
+}
+/* Действие — во всю ширину карточки, прижато к низу: сетка ровная.
+   «В корзину» — фирменная жёлтая с чёрной рамкой и тенью-подложкой;
+   «В корзине» — инверсия бренда: чёрное поле, жёлтый текст. */
+.select {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border: 2px solid var(--brand-ink);
+  gap: 5px;
+  min-height: 40px;
+  margin-top: auto;
+  padding: 8px 12px;
+  border: 2px solid rgba(0, 0, 0, 0.85);
   border-radius: var(--radius-control);
   background: var(--brand-accent);
   color: #000;
-  font-size: 22px;
-  font-weight: 800;
-  line-height: 1;
+  font-size: 13.5px;
+  font-weight: 700;
   cursor: pointer;
+  text-decoration: none;
+  box-shadow: var(--shadow-hard-sm);
+  transition:
+    transform var(--duration-fast) ease,
+    box-shadow var(--duration-fast) ease;
 }
-.add:active {
-  transform: scale(0.94);
+.select:active {
+  transform: translate(2px, 2px);
+  box-shadow: none;
 }
-.add.disabled {
-  background: var(--tg-bg-secondary);
+.select--active {
+  background: #000;
+  border-color: #000;
+  color: var(--brand-accent);
+  box-shadow: none;
+}
+:root.dark .select--active {
+  border-color: #fff;
+}
+.select--disabled {
+  background: transparent;
   border-color: var(--tg-separator);
   color: var(--tg-hint);
+  box-shadow: none;
+  cursor: default;
 }
 </style>

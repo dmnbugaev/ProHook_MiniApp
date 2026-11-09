@@ -1,16 +1,17 @@
 <script setup lang="ts">
 import { useRoute } from "vue-router";
+import AppIcon, { type IconName } from "@/components/AppIcon.vue";
 
 defineProps<{ selectionCount: number }>();
 
 const route = useRoute();
 
-const tabs = [
-  { name: "home", match: ["home"], to: "/", label: "Главная", icon: "🏠" },
-  { name: "catalog", match: ["catalog", "catalog-category"], to: "/catalog", label: "Каталог", icon: "🛍" },
-  { name: "selection", match: ["selection"], to: "/selection", label: "Корзина", icon: "🛒" },
-  { name: "orders", match: ["orders"], to: "/orders", label: "Заявки", icon: "📝" },
-  { name: "stores", match: ["stores"], to: "/stores", label: "Магазины", icon: "📍" },
+const tabs: { name: string; match: string[]; to: string; label: string; icon: IconName }[] = [
+  { name: "home", match: ["home"], to: "/", label: "Главная", icon: "home" },
+  { name: "catalog", match: ["catalog", "catalog-category"], to: "/catalog", label: "Каталог", icon: "grid" },
+  { name: "selection", match: ["selection"], to: "/selection", label: "Корзина", icon: "cart" },
+  { name: "orders", match: ["orders"], to: "/orders", label: "Заявки", icon: "receipt" },
+  { name: "stores", match: ["stores"], to: "/stores", label: "Магазины", icon: "pin" },
 ];
 </script>
 
@@ -24,7 +25,7 @@ const tabs = [
       :class="{ active: tab.match.includes(String(route.name)) }"
     >
       <span class="icon">
-        {{ tab.icon }}
+        <AppIcon :name="tab.icon" :size="22" />
         <span
           v-if="tab.name === 'selection' && selectionCount > 0"
           class="counter"
@@ -46,7 +47,10 @@ const tabs = [
   z-index: 20;
   display: flex;
   justify-content: space-around;
-  background: var(--tg-bg);
+  /* Матовая панель: контент прокручивается «сквозь» навигацию. */
+  background: color-mix(in srgb, var(--tg-bg) 82%, transparent);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  backdrop-filter: blur(16px) saturate(1.4);
   border-top: 1px solid var(--tg-separator);
   padding-bottom: env(safe-area-inset-bottom);
 }
@@ -55,33 +59,47 @@ const tabs = [
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
-  padding: 8px 0 6px;
+  gap: 3px;
+  padding: 9px 0 7px;
   color: var(--tg-hint);
   font-size: 10px;
   font-weight: 600;
   text-decoration: none;
+  transition: color var(--duration-fast) ease;
 }
-.tab.active {
+.tab:active {
   color: var(--tg-text);
 }
 .icon {
   position: relative;
-  font-size: 20px;
-  line-height: 1;
+  width: 40px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  transition: background var(--duration-fast) ease;
+}
+/* Активная вкладка — фирменный жёлтый маркер за иконкой. */
+.tab.active {
+  color: var(--tg-text);
+}
+.tab.active .icon {
+  background: var(--brand-accent);
+  box-shadow: inset 0 0 0 1.5px rgba(0, 0, 0, 0.85);
 }
 .counter {
   position: absolute;
-  top: -6px;
-  right: -12px;
+  top: -5px;
+  right: -2px;
   background: var(--brand-accent);
   color: #000;
   border: 1.5px solid var(--brand-ink);
   border-radius: 999px;
   font-size: 10px;
   font-weight: 800;
-  min-width: 18px;
-  height: 18px;
+  min-width: 17px;
+  height: 17px;
   display: inline-flex;
   align-items: center;
   justify-content: center;

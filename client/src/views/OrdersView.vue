@@ -5,6 +5,7 @@ import type { ReservationView } from "@/lib/format";
 import { RESERVATION_STATUS, formatDateTime, rub } from "@/lib/format";
 import { useTelegram } from "@/composables/useTelegram";
 import { track } from "@/lib/events";
+import AppIcon from "@/components/AppIcon.vue";
 
 /**
  * Мои заявки на резерв: статусы и отмена внутри приложения — раньше
@@ -88,7 +89,7 @@ const sorted = computed(() => orders.value ?? []);
     </div>
 
     <div v-else-if="sorted.length === 0" class="empty-state">
-      <div class="icon">📝</div>
+      <div class="icon"><AppIcon name="receipt" :size="30" /></div>
       <p>
         Заявок пока нет. Соберите корзину товаров — и мы отложим её к вашему
         визиту в магазин.
@@ -106,7 +107,6 @@ const sorted = computed(() => orders.value ?? []);
         <header class="order-head">
           <span class="order-id">{{ order.publicId }}</span>
           <span class="status" :data-status="order.status">
-            {{ RESERVATION_STATUS[order.status].icon }}
             {{ RESERVATION_STATUS[order.status].label }}
           </span>
         </header>
@@ -147,8 +147,9 @@ const sorted = computed(() => orders.value ?? []);
 
 <style scoped>
 .title {
-  font-size: 21px;
+  font-size: 22px;
   font-weight: 900;
+  letter-spacing: -0.01em;
   margin: var(--space-2) 0 var(--space-3);
 }
 .loading {
@@ -166,6 +167,20 @@ const sorted = computed(() => orders.value ?? []);
 }
 .order {
   padding: 14px 16px;
+  border-left: 4px solid transparent;
+}
+.order[data-status="READY"] {
+  border-left-color: #34c759;
+}
+.order[data-status="PENDING"] {
+  border-left-color: #ff9500;
+}
+.order[data-status="COMPLETED"] {
+  border-left-color: var(--tg-link);
+}
+.order[data-status="REJECTED"],
+.order[data-status="CANCELLED"] {
+  border-left-color: var(--tg-separator);
 }
 .order-head {
   display: flex;
@@ -176,19 +191,40 @@ const sorted = computed(() => orders.value ?? []);
 .order-id {
   font-weight: 800;
   font-size: 15px;
+  letter-spacing: 0.02em;
 }
+/* Статус — пилюля с точкой, цвет по смыслу. */
 .status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   font-size: 12px;
   font-weight: 700;
+  border-radius: 999px;
+  padding: 3px 10px;
   color: #1e8e3e;
+  background: color-mix(in srgb, #34c759 15%, transparent);
   white-space: nowrap;
+}
+.status::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor;
 }
 .status[data-status="PENDING"] {
   color: #b25000;
+  background: color-mix(in srgb, #ff9500 16%, transparent);
 }
 .status[data-status="REJECTED"],
 .status[data-status="CANCELLED"] {
   color: var(--tg-hint);
+  background: var(--tg-bg-secondary);
+}
+.status[data-status="COMPLETED"] {
+  color: var(--tg-link);
+  background: color-mix(in srgb, var(--tg-link) 12%, transparent);
 }
 :root.dark .status {
   color: #5ce27f;
@@ -197,7 +233,7 @@ const sorted = computed(() => orders.value ?? []);
   color: #ffb25e;
 }
 .order-store {
-  margin: 6px 0 4px;
+  margin: 8px 0 4px;
   font-size: 14px;
   color: var(--tg-hint);
 }
@@ -218,6 +254,7 @@ const sorted = computed(() => orders.value ?? []);
   margin: 8px 0 0;
   font-size: 12px;
   color: var(--tg-hint);
+  font-variant-numeric: tabular-nums;
 }
 .cancel {
   margin-top: 10px;

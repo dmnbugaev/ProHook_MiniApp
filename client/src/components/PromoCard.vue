@@ -2,6 +2,7 @@
 import { computed } from "vue";
 import type { PromoDto } from "@/lib/types";
 import { apiUrl } from "@/api/client";
+import AppIcon from "@/components/AppIcon.vue";
 
 const props = defineProps<{ promo: PromoDto }>();
 
@@ -30,7 +31,9 @@ function hideImage(event: Event): void {
         loading="lazy"
         @error="hideImage"
       />
-      <div v-else class="media-fallback">🔥</div>
+      <div v-else class="media-fallback">
+        <AppIcon name="tag" :size="36" :stroke-width="1.5" />
+      </div>
       <span v-if="promo.badge" class="badge">{{ promo.badge }}</span>
     </div>
     <div class="body">
@@ -41,7 +44,8 @@ function hideImage(event: Event): void {
         class="cta"
         :href="ctaTarget"
       >
-        {{ promo.ctaLabel }} →
+        {{ promo.ctaLabel }}
+        <AppIcon name="arrow-right" :size="13" :stroke-width="2.2" />
       </a>
     </div>
   </article>
@@ -50,20 +54,21 @@ function hideImage(event: Event): void {
 <style scoped>
 .promo {
   flex-shrink: 0;
-  width: 250px;
+  width: 252px;
   border: 2px solid var(--brand-ink);
   border-radius: var(--radius-card);
   background: var(--tg-section);
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  box-shadow: var(--shadow-hard);
 }
 .promo.accent {
   background: var(--tg-section);
 }
 .media {
   position: relative;
-  height: 130px;
+  height: 132px;
   background: var(--brand-accent);
 }
 .media img {
@@ -77,7 +82,7 @@ function hideImage(event: Event): void {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 40px;
+  color: rgba(0, 0, 0, 0.75);
 }
 .badge {
   position: absolute;
@@ -85,11 +90,11 @@ function hideImage(event: Event): void {
   left: 10px;
   background: #000;
   color: var(--brand-accent);
-  border-radius: 6px;
+  border-radius: 7px;
   font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.06em;
-  padding: 3px 9px;
+  padding: 4px 10px;
   text-transform: uppercase;
 }
 .body {
@@ -117,9 +122,13 @@ p {
 }
 .cta {
   margin-top: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-size: 13px;
   font-weight: 700;
   color: var(--tg-link);
   text-decoration: none;
+  width: fit-content;
 }
 </style>

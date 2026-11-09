@@ -2,6 +2,7 @@
 import { computed, ref, watch } from "vue";
 import { useCatalog } from "@/composables/useCatalog";
 import { useTelegram } from "@/composables/useTelegram";
+import AppIcon from "@/components/AppIcon.vue";
 
 const open = defineModel<boolean>("open", { default: false });
 
@@ -62,14 +63,18 @@ function clearStore(): void {
               :class="{ active: catalog.storeId.value === store.id }"
               @click="pick(store.id)"
             >
-              <span class="store-name">{{ store.name }}</span>
-              <span v-if="store.address" class="store-address">{{
-                store.address
-              }}</span>
-              <span v-if="store.hours" class="store-hours">{{
-                store.hours
-              }}</span>
-              <span v-if="catalog.storeId.value === store.id" class="check">✓</span>
+              <span class="store-text">
+                <span class="store-name">{{ store.name }}</span>
+                <span v-if="store.address" class="store-address">{{
+                  store.address
+                }}</span>
+                <span v-if="store.hours" class="store-hours">{{
+                  store.hours
+                }}</span>
+              </span>
+              <span class="check">
+                <AppIcon name="check" :size="14" :stroke-width="3" />
+              </span>
             </button>
           </div>
           <button
@@ -90,7 +95,9 @@ function clearStore(): void {
   position: fixed;
   inset: 0;
   z-index: 60;
-  background: rgb(0 0 0 / 40%);
+  background: rgb(0 0 0 / 45%);
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
   display: flex;
   align-items: flex-end;
 }
@@ -101,6 +108,9 @@ function clearStore(): void {
   background: var(--tg-bg);
   border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
   padding: var(--space-2) var(--space-4) calc(var(--space-4) + env(safe-area-inset-bottom));
+  box-shadow: var(--shadow-float);
+  max-width: 640px;
+  margin: 0 auto;
 }
 .handle {
   width: 40px;
@@ -111,6 +121,8 @@ function clearStore(): void {
 }
 h3 {
   margin: 0 0 4px;
+  font-size: 18px;
+  font-weight: 800;
 }
 .cities {
   margin: var(--space-2) 0;
@@ -127,17 +139,30 @@ h3 {
   background: var(--tg-section);
   border: 1.5px solid var(--tg-separator);
   border-radius: var(--radius-card);
-  padding: 12px 40px 12px 14px;
+  padding: 12px 46px 12px 14px;
   cursor: pointer;
   color: var(--tg-text);
+  display: flex;
+  align-items: center;
+  box-shadow: var(--shadow-card);
+  transition: border-color var(--duration-fast) ease;
+}
+.store:active {
+  border-color: color-mix(in srgb, var(--tg-text) 30%, var(--tg-separator));
 }
 .store.active {
-  border-color: var(--brand-ink);
-  box-shadow: inset 0 0 0 1.5px var(--brand-ink);
+  border-color: rgba(0, 0, 0, 0.85);
+  box-shadow: var(--shadow-hard-sm);
+}
+.store-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 .store-name {
   display: block;
-  font-weight: 600;
+  font-weight: 700;
 }
 .store-address {
   display: block;
@@ -151,11 +176,23 @@ h3 {
   color: var(--tg-hint);
   margin-top: 2px;
 }
+/* Жёлтая плашка-галочка у выбранного магазина. */
 .check {
   position: absolute;
-  right: 14px;
+  right: 12px;
   top: 50%;
   transform: translateY(-50%);
-  font-weight: 800;
+  width: 26px;
+  height: 26px;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  background: var(--brand-accent);
+  border: 1.5px solid rgba(0, 0, 0, 0.85);
+  border-radius: 8px;
+  color: #000;
+}
+.store.active .check {
+  display: inline-flex;
 }
 </style>

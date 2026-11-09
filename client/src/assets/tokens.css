@@ -8,17 +8,28 @@
   --font-family: "Golos Text Variable", "Golos Text", -apple-system,
     BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
 
-  --radius-control: 8px;
-  --radius-card: 12px;
-  --radius-sheet: 16px;
+  --radius-control: 10px;
+  --radius-card: 14px;
+  --radius-sheet: 20px;
 
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
+  --space-5: 20px;
   --space-6: 24px;
 
   --duration-fast: 160ms;
+  --duration-normal: 240ms;
+
+  /* «Печатная» тень бренда: жёсткая подложка под интерактивными
+     элементами. В тёмной теме становится полупрозрачной. */
+  --shadow-hard: 3px 3px 0 0 rgba(0, 0, 0, 0.9);
+  --shadow-hard-sm: 2px 2px 0 0 rgba(0, 0, 0, 0.9);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 16px rgba(0, 0, 0, 0.05);
+  --shadow-float: 0 8px 32px rgba(0, 0, 0, 0.16);
+
+  --focus-ring: 0 0 0 3px color-mix(in srgb, var(--tg-text) 22%, transparent);
 
   /* Тема Telegram (в браузере — светлые значения по умолчанию). */
   --tg-bg: var(--tg-theme-bg-color, #ffffff);
@@ -34,4 +45,9 @@
 
 :root.dark {
   --brand-ink: #ffffff;
+
+  --shadow-hard: 3px 3px 0 0 rgba(0, 0, 0, 0.6);
+  --shadow-hard-sm: 2px 2px 0 0 rgba(0, 0, 0, 0.6);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 16px rgba(0, 0, 0, 0.25);
+  --focus-ring: 0 0 0 3px color-mix(in srgb, var(--tg-text) 30%, transparent);
 }
