@@ -5,6 +5,8 @@
  *    + ПОЛНОЕ дерево категорий из API МойСклад (productfolder): сайт
  *    включает в снимок только папки с товарами, мини-приложение
  *    публикует абсолютно все категории (включая пустые);
+ *  - data/catalog-history.json — история появления товаров (новинки
+ *    считаются по ней, см. комментарий у HISTORY_FILE);
  *  - data/promos-seed.json   — активные акции из промо-бота сайта
  *  - data/promos-media/      — изображения акций (snapshot: <promoId>.<ext>)
  *
@@ -34,6 +36,19 @@ const PROMOS_FILE = resolve(WEBROOT, ".data/promos/promos.json");
 const PROMOS_MEDIA = resolve(WEBROOT, ".data/promos/media");
 const OUT_DIR = resolve(process.cwd(), "data");
 const MS_API = "https://api.moysklad.ru/api/remap/1.2";
+
+/**
+ * История появления товаров в каталоге приложения (productId → ISO-дата
+ * первого попадания в снимок). «Новинки» считаются по ней, а не по датам
+ * МойСклад: list-ответ API не отдаёт дату создания позиции, и дата
+ * обновления меняется при любой правке — старый товар всплывал в
+ * новинках после каждого изменения цены или остатка. Файл — состояние
+ * сервера, в git не попадает: при отсутствии он создаётся заново, все
+ * известные позиции помечаются старыми, новинками становятся только
+ * позиции, впервые увиденные после запуска.
+ */
+const HISTORY_FILE = resolve(OUT_DIR, "catalog-history.json");
+const LEGACY_ARRIVAL = "2024-01-01T00:00:00.000Z";
 
 // Публикуемые классы — как в shared/legal/classification.ts сайта.
 const PUBLISHABLE = new Set([
@@ -80,6 +95,28 @@ async function main() {
   }
   console.log("Читаю снимок:", SNAPSHOT);
   const snapshot = JSON.parse(readFileSync(SNAPSHOT, "utf8"));
+
+  // История появления: известные позиции сохраняют свою дату, новые
+  // получают текущую. Первый запуск без истории помечает ВСЕ известные
+  // позиции старыми — иначе весь каталог разом оказался бы в новинках.
+  // Дату фиксируем у всех позиций снимка, включая не публикуемые:
+  // скрытый и снова показанный товар — не новинка.
+  const hadHistory = existsSync(HISTORY_FILE);
+  const history = hadHistory
+    ? JSON.parse(readFileSync(HISTORY_FILE, "utf8"))
+    : { version: 1, firstSeen: {} };
+  const firstSeen = history.firstSeen ?? {};
+  const arrivedNow = new Date().toISOString();
+  let historyAdded = 0;
+  for (const product of snapshot.products) {
+    if (firstSeen[product.id]) continue;
+    firstSeen[product.id] = hadHistory ? arrivedNow : LEGACY_ARRIVAL;
+    historyAdded += 1;
+  }
+  console.log(
+    `История появления: ${Object.keys(firstSeen).length} позиций` +
+      (hadHistory ? `, новых за этот запуск: ${historyAdded}` : " (первичная инициализация)"),
+  );
 
   const cities = snapshot.meta.cities.map((city) => ({ id: city.id, name: city.name }));
   const stores = snapshot.meta.stores.map((store) => ({
@@ -130,7 +167,55 @@ async function main() {
           availability: offer.availability,
         })),
       publishedAt: product.publishedAt,
+      // Дата появления в каталоге приложения — из собственной истории;
+      // «Новинки» считаются по ней (см. комментарий у HISTORY_FILE).
+      arrivedAt: firstSeen[product.id] ?? LEGACY_ARRIVAL,
     });
+  }
+
+  // Ручные категории и товары (пластинки/шайбы): их нет в снимке
+  // МойСклад, каталог дополняется из data/manual-products.json. Оффер
+  // синтезируется на всю сеть по фиксированной цене — наличие по точкам
+  // у этих категорий приложение не показывает (заказ в любом магазине).
+  let manualCategories = [];
+  let manualCount = 0;
+  const MANUAL_FILE = resolve(OUT_DIR, "manual-products.json");
+  if (existsSync(MANUAL_FILE)) {
+    const manual = JSON.parse(readFileSync(MANUAL_FILE, "utf8"));
+    manualCategories = (manual.categories ?? []).map((category) => ({
+      id: `manual-${category.slug}`,
+      slug: String(category.slug),
+      name: String(category.name ?? category.slug),
+      parentId: undefined,
+      productCount: 0,
+    }));
+    const nameBySlug = new Map(manualCategories.map((c) => [c.slug, c.name]));
+    for (const product of manual.products ?? []) {
+      if (!nameBySlug.has(product.categorySlug)) continue;
+      if (!Number.isFinite(Number(product.price)) || Number(product.price) <= 0) continue;
+      products.push({
+        id: `manual-${product.slug}`,
+        slug: String(product.slug),
+        sku: "",
+        name: String(product.name ?? product.slug),
+        categoryId: `manual-${product.categorySlug}`,
+        categoryName: nameBySlug.get(product.categorySlug),
+        unit: "шт.",
+        agePublic: false,
+        legalClass: "ACCESSORY",
+        images: [],
+        attributes: [],
+        offers: stores.map((store) => ({
+          storeId: store.id,
+          price: Math.round(Number(product.price)),
+          availability: "available",
+        })),
+        // Старая дата: ручные позиции не всплывают в «Новинках».
+        publishedAt: "2024-01-01T00:00:00.000Z",
+        arrivedAt: LEGACY_ARRIVAL,
+      });
+      manualCount += 1;
+    }
   }
 
   // Категории: АБСОЛЮТНО все папки товаров из МойСклад. Снимок сайта
@@ -165,6 +250,12 @@ async function main() {
       parentId: category.parentId ?? undefined,
       productCount: 0,
     });
+  }
+  // Ручные категории не пересекаются с МойСклад (id «manual-*»).
+  for (const category of manualCategories) {
+    if (seen.has(category.id)) continue;
+    seen.add(category.id);
+    categories.push(category);
   }
   const ownCount = new Map();
   for (const product of products) {
@@ -210,8 +301,15 @@ async function main() {
   };
   const seedPath = resolve(OUT_DIR, "catalog-seed.json");
   writeFileSync(seedPath, JSON.stringify(seed));
+  // История пишется после успешной сборки сида: сбой посреди скрипта
+  // не должен оставить историю «новее» каталога.
+  writeFileSync(
+    HISTORY_FILE,
+    JSON.stringify({ version: 1, updatedAt: arrivedNow, firstSeen }),
+  );
   console.log(
-    `Каталог: ${products.length} товаров (из ${snapshot.products.length}), ` +
+    `Каталог: ${products.length} товаров (из ${snapshot.products.length}, ` +
+      `в т.ч. ручных ${manualCount}), ` +
       `${kept.length} категорий (из ${categories.length}), ${stores.length} магазинов`,
   );
   console.log("Файл:", seedPath);

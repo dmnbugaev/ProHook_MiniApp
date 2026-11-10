@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "$comment": [
+    "Ручные категории и товары, которых нет в снимке МойСклад (sync-catalog.mjs",
+    "вливает их в data/catalog-seed.json при каждой синхронизации).",
+    "Цена задаётся в копейках (10000 = 100 ₽); оффер синтезируется на все",
+    "магазины сети, наличие у этих категорий не показываем по точкам",
+    "(заказать можно в любом магазине).",
+    "Категория «Пластинки» — заготовка: товары добавит заказчица."
+  ],
+  "categories": [
+    { "slug": "plastinki", "name": "Пластинки" },
+    { "slug": "shajby", "name": "Шайбы" }
+  ],
+  "products": [
+    { "slug": "shajba-ghetto", "name": "Шайба Ghetto", "categorySlug": "shajby", "price": 10000 },
+    { "slug": "shajba-drymost", "name": "Шайба Drymost", "categorySlug": "shajby", "price": 10000 },
+    { "slug": "shajba-icecool-fedrs", "name": "Шайба Icecool fedrs", "categorySlug": "shajby", "price": 10000 },
+    { "slug": "shajba-fjord", "name": "Шайба Fjord", "categorySlug": "shajby", "price": 10000 },
+    { "slug": "shajba-zoom", "name": "Шайба Zoom", "categorySlug": "shajby", "price": 10000 },
+    { "slug": "shajba-red-killer", "name": "Шайба Red Killer", "categorySlug": "shajby", "price": 10000 },
+    { "slug": "shajba-kasta", "name": "Шайба Kasta", "categorySlug": "shajby", "price": 10000 }
+  ]
+}

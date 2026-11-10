@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from "vue";
 import { api } from "@/api/client";
 import type { ProductListItemDto, PromoDto } from "@/lib/types";
+import { storeLines } from "@/lib/format";
 import { useCatalog } from "@/composables/useCatalog";
 import { useTelegram } from "@/composables/useTelegram";
 import AppIcon from "@/components/AppIcon.vue";
@@ -13,7 +14,7 @@ const { haptic } = useTelegram();
 
 const promos = ref<PromoDto[] | null>(null);
 const searchQuery = ref("");
-/** Свежие поступления — витрина у входа, чтобы путь к товару начинался с главной. */
+/** Свежие поступления (30 дней с появления) — витрина у входа, чтобы путь к товару начинался с главной. */
 const newest = ref<ProductListItemDto[]>([]);
 
 onMounted(async () => {
@@ -25,8 +26,11 @@ onMounted(async () => {
     promos.value = [];
   }
   try {
+    // Витрина новинок: только позиции, появившиеся в каталоге за 30 дней
+    // (arrivedAt из истории синхронизации). Правки старых товаров в
+    // МойСклад дату появления не меняют и сюда не попадают.
     const response = await api<{ items: ProductListItemDto[] }>(
-      "/api/products?sort=newest&limit=10",
+      "/api/products?sort=newest&freshDays=30&limit=10",
     );
     newest.value = response.items;
   } catch {
@@ -73,13 +77,13 @@ function submitSearch(): void {
       <p v-if="catalog.selectedStore.value" class="store-line">
         <AppIcon name="pin" :size="13" :stroke-width="2" />
         Магазин:
-        <b>{{ catalog.selectedStore.value.name }}</b>
+        <b>{{ storeLines(catalog.selectedStore.value).title }}</b>
       </p>
     </section>
 
     <template v-if="promos && promos.length > 0">
       <div class="section-title">
-        <h2>Акции и предложения</h2>
+        <h2>События и предложения</h2>
       </div>
       <div class="promo-row">
         <PromoCard v-for="promo in promos" :key="promo.id" :promo="promo" />

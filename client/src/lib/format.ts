@@ -12,6 +12,48 @@ export function formatPhone(phone: string): string {
   return `+7 (${phone.slice(1, 4)}) ${phone.slice(4, 7)}-${phone.slice(7, 9)}-${phone.slice(9, 11)}`;
 }
 
+/** Город-аббревиатура в имени точки («МСК.») — город показан рядом. */
+const CITY_PREFIX_TOKENS: ReadonlySet<string> = new Set(["мск"]);
+
+/** Значимые токены адреса: буквы (≥2), цифры отброшены («6е» → «е»). */
+function addressTokens(value: string, dropCityPrefix: boolean): Set<string> {
+  const tokens = new Set<string>();
+  for (const raw of value.toLowerCase().replace(/ё/g, "е").split(/[^\p{L}\p{N}]+/u)) {
+    const letters = raw.replace(/\d+/gu, "");
+    if (letters.length < 2) continue;
+    if (dropCityPrefix && CITY_PREFIX_TOKENS.has(letters)) continue;
+    tokens.add(letters);
+  }
+  return tokens;
+}
+
+/**
+ * Имя точки часто повторяет адрес («2 садовая 99» / «ул. 2-я Садовая, 99»):
+ * если значимая часть имени целиком входит в адрес — имя избыточно,
+ * заголовком становится сам адрес. «Вокзал» и «Ильинская площадь»
+ * именами остаются — адреса их не повторяют.
+ */
+function isNameRedundant(name: string, address: string): boolean {
+  const nameTokens = addressTokens(name, true);
+  if (nameTokens.size === 0) return true;
+  const addressSet = addressTokens(address, false);
+  for (const token of nameTokens) {
+    if (!addressSet.has(token)) return false;
+  }
+  return true;
+}
+
+/** Заголовок и подпись точки без повтора адреса. */
+export function storeLines(store: {
+  name: string;
+  address?: string;
+}): { title: string; address: string | null } {
+  if (store.address && isNameRedundant(store.name, store.address)) {
+    return { title: store.address, address: null };
+  }
+  return { title: store.name, address: store.address ?? null };
+}
+
 export const AVAILABILITY_LABELS: Record<Availability, string> = {
   plenty: "Много",
   available: "В наличии",

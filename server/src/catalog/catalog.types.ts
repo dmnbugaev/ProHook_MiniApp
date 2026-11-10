@@ -43,6 +43,14 @@ export interface SeedProduct {
   attributes: SeedAttribute[];
   offers: SeedOffer[];
   publishedAt: string;
+  /**
+   * Дата первого появления товара в каталоге приложения (history
+   * sync-catalog.mjs). «Новинки» считаются по ней: список товаров
+   * МойСклад не отдаёт дату создания позиции, а дата обновления
+   * меняется при любой правке — по ней старый товар всплывал в
+   * новинках.
+   */
+  arrivedAt?: string;
 }
 
 export interface SeedCategory {
@@ -102,6 +110,8 @@ export interface CatalogQuery {
   storeId?: string;
   availableOnly?: boolean;
   sort?: CatalogSort;
+  /** Витрина «Новинки»: только поступления за последние N дней. */
+  freshDays?: number;
   page?: number;
   limit?: number;
 }
@@ -123,6 +133,11 @@ export interface ProductListItem {
   availability: Availability;
   /** Цена конкретного магазина, если запрос с storeId. */
   offer?: { price: number | null; availability: Availability } | null;
+  /**
+   * Категория «без адреса магазина» (жидкости ICE FOX, шайбы, пластинки):
+   * наличие по точкам не показываем, заказать можно в любом магазине.
+   */
+  noStoreAvailability?: boolean;
   /** Есть ли фотография (для превью в каталоге). */
   hasImage: boolean;
 }

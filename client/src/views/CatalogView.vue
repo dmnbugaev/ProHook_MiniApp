@@ -5,6 +5,7 @@ import { api } from "@/api/client";
 import type { ProductsPageDto } from "@/lib/types";
 import { useCatalog } from "@/composables/useCatalog";
 import { useTelegram } from "@/composables/useTelegram";
+import { storeLines } from "@/lib/format";
 import { track } from "@/lib/events";
 import AppIcon from "@/components/AppIcon.vue";
 import ProductCard from "@/components/ProductCard.vue";
@@ -199,7 +200,7 @@ function openCategory(slug?: string): void {
       {{ total > 0 ? `${total.toLocaleString("ru-RU")} товаров` : "" }}
       {{
         catalog.selectedStore.value
-          ? `· ${catalog.selectedStore.value.name}`
+          ? `· ${storeLines(catalog.selectedStore.value).title}`
           : "· цены всех магазинов"
       }}
     </p>

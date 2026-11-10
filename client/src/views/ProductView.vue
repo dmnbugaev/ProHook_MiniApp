@@ -7,6 +7,7 @@ import {
   AVAILABILITY_LABELS,
   availabilityCap,
   rub,
+  storeLines,
   type Availability,
 } from "@/lib/format";
 import { useCatalog } from "@/composables/useCatalog";
@@ -59,6 +60,12 @@ const availabilityClass = computed(() => {
       return "";
   }
 });
+
+/**
+ * Категория «без адреса магазина» (жидкости ICE FOX, шайбы, пластинки):
+ * заказывается в любой точке, наличие по магазинам не показываем.
+ */
+const noStore = computed(() => product.value?.noStoreAvailability ?? false);
 
 async function load(): Promise<void> {
   loading.value = true;
@@ -172,8 +179,15 @@ function onMainButton(): void {
 
 const routeStoreHint = computed(() =>
   catalog.selectedStore.value
-    ? `в «${catalog.selectedStore.value.name}»`
+    ? `в «${storeLines(catalog.selectedStore.value).title}»`
     : "во всех магазинах",
+);
+
+/** Бейдж наличия: без адреса точки для категорий «в любой точке». */
+const availabilityBadge = computed(() =>
+  noStore.value
+    ? AVAILABILITY_LABELS[availability.value]
+    : `${AVAILABILITY_LABELS[availability.value]} ${routeStoreHint.value}`,
 );
 
 /** «в 1 магазине / в 2 магазинах / в 5 магазинах». */
@@ -248,16 +262,21 @@ function storesWord(count: number): string {
             <template v-if="product.unit"> / {{ product.unit }}</template>
           </span>
           <span class="badge" :class="availabilityClass">
-            {{ AVAILABILITY_LABELS[availability] }} {{ routeStoreHint }}
+            {{ availabilityBadge }}
           </span>
         </div>
-        <p v-if="!catalog.storeId.value" class="hint-text">
-          Выберите магазин, чтобы увидеть точную цену и наличие.
+        <p v-if="noStore" class="hint-text">
+          Товар можно заказать в любой точке сети.
         </p>
-        <p v-if="product.availableStoresCount > 0" class="hint-text">
-          Доступно в {{ product.availableStoresCount }}
-          {{ storesWord(product.availableStoresCount) }} сети.
-        </p>
+        <template v-else>
+          <p v-if="!catalog.storeId.value" class="hint-text">
+            Выберите магазин, чтобы увидеть точную цену и наличие.
+          </p>
+          <p v-if="product.availableStoresCount > 0" class="hint-text">
+            Доступно в {{ product.availableStoresCount }}
+            {{ storesWord(product.availableStoresCount) }} сети.
+          </p>
+        </template>
 
         <div
           v-if="maxQuantity > 0"
@@ -301,10 +320,10 @@ function storesWord(count: number): string {
         </template>
       </dl>
 
-      <div class="section-title">
+      <div v-if="!noStore" class="section-title">
         <h2>Наличие по магазинам</h2>
       </div>
-      <ul class="offers">
+      <ul v-if="!noStore" class="offers">
         <li
           v-for="offer in product.offers"
           :key="offer.storeId"

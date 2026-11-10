@@ -4,7 +4,7 @@ import { api, ApiError } from "@/api/client";
 import { useCatalog } from "@/composables/useCatalog";
 import { useSelection, SELECTION_LIMITS } from "@/composables/useSelection";
 import { useTelegram } from "@/composables/useTelegram";
-import { rub } from "@/lib/format";
+import { rub, storeLines } from "@/lib/format";
 import { track } from "@/lib/events";
 import AppIcon from "@/components/AppIcon.vue";
 import QuantityStepper from "@/components/QuantityStepper.vue";
@@ -225,9 +225,14 @@ function onQuantityChange(productId: string, quantity: number): void {
         </div>
         <button class="store-select card" type="button" @click="pickerOpen = true">
           <template v-if="catalog.selectedStore.value">
-            <span class="store-name">{{ catalog.selectedStore.value.name }}</span>
-            <span v-if="catalog.selectedStore.value.address" class="hint-text">
-              {{ catalog.selectedStore.value.address }}
+            <span class="store-name">{{
+              storeLines(catalog.selectedStore.value).title
+            }}</span>
+            <span
+              v-if="storeLines(catalog.selectedStore.value).address"
+              class="hint-text"
+            >
+              {{ storeLines(catalog.selectedStore.value).address }}
             </span>
           </template>
           <template v-else>

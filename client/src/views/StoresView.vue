@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from "vue";
 import { useCatalog } from "@/composables/useCatalog";
 import { useTelegram } from "@/composables/useTelegram";
+import { storeLines } from "@/lib/format";
 import AppIcon from "@/components/AppIcon.vue";
 
 const catalog = useCatalog();
@@ -20,8 +21,11 @@ const cityName = computed(
     catalog.cities.value.find((city) => city.id === activeCity.value)?.name ?? "",
 );
 
+/** Заголовок и адрес точки без повтора: имя часто дублирует адрес. */
 const cityStores = computed(() =>
-  catalog.stores.value.filter((store) => store.cityId === activeCity.value),
+  catalog.stores.value
+    .filter((store) => store.cityId === activeCity.value)
+    .map((store) => ({ store, lines: storeLines(store) })),
 );
 
 const contacts = computed(() => catalog.meta.value?.content.contacts);
@@ -57,15 +61,15 @@ function openMap(storeName: string, address?: string): void {
 
     <div class="stores">
       <div
-        v-for="store in cityStores"
+        v-for="{ store, lines } in cityStores"
         :key="store.id"
         class="store card"
         :class="{ current: catalog.storeId.value === store.id }"
       >
         <div class="store-main">
-          <span class="store-name">{{ store.name }}</span>
-          <span v-if="store.address" class="store-address">
-            {{ cityName }}{{ store.address ? `, ${store.address}` : "" }}
+          <span class="store-name">{{ lines.title }}</span>
+          <span v-if="lines.address" class="store-address">
+            {{ cityName }}, {{ lines.address }}
           </span>
           <span v-if="store.hours" class="store-hours">
             <AppIcon name="clock" :size="13" :stroke-width="2" />

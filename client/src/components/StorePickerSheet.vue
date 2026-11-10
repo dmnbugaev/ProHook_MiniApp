@@ -2,6 +2,7 @@
 import { computed, ref, watch } from "vue";
 import { useCatalog } from "@/composables/useCatalog";
 import { useTelegram } from "@/composables/useTelegram";
+import { storeLines } from "@/lib/format";
 import AppIcon from "@/components/AppIcon.vue";
 
 const open = defineModel<boolean>("open", { default: false });
@@ -14,8 +15,11 @@ watch(open, (value) => {
   if (value) cityId.value = catalog.selectedCity.value?.id ?? "saratov";
 });
 
+/** Заголовок и адрес точки без повтора: имя часто дублирует адрес. */
 const cityStores = computed(() =>
-  catalog.stores.value.filter((store) => store.cityId === cityId.value),
+  catalog.stores.value
+    .filter((store) => store.cityId === cityId.value)
+    .map((store) => ({ store, lines: storeLines(store) })),
 );
 
 function pick(storeId: string): void {
@@ -56,7 +60,7 @@ function clearStore(): void {
           </div>
           <div class="stores">
             <button
-              v-for="store in cityStores"
+              v-for="{ store, lines } in cityStores"
               :key="store.id"
               type="button"
               class="store"
@@ -64,9 +68,9 @@ function clearStore(): void {
               @click="pick(store.id)"
             >
               <span class="store-text">
-                <span class="store-name">{{ store.name }}</span>
-                <span v-if="store.address" class="store-address">{{
-                  store.address
+                <span class="store-name">{{ lines.title }}</span>
+                <span v-if="lines.address" class="store-address">{{
+                  lines.address
                 }}</span>
                 <span v-if="store.hours" class="store-hours">{{
                   store.hours

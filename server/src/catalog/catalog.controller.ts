@@ -40,6 +40,7 @@ export class CatalogController {
     @Query("storeId") storeId?: string,
     @Query("available") available?: string,
     @Query("sort") sort?: string,
+    @Query("freshDays") freshDays?: string,
     @Query("page") page?: string,
     @Query("limit") limit?: string,
   ) {
@@ -48,6 +49,17 @@ export class CatalogController {
     }
     if (sort !== undefined && !SORTS.has(sort)) {
       throw new BadRequestException("Неизвестная сортировка");
+    }
+    let freshDaysNumber: number | undefined;
+    if (freshDays !== undefined) {
+      freshDaysNumber = Number(freshDays);
+      if (
+        !Number.isFinite(freshDaysNumber) ||
+        freshDaysNumber < 1 ||
+        freshDaysNumber > 365
+      ) {
+        throw new BadRequestException("Некорректный период новинок");
+      }
     }
     const pageNumber = page !== undefined ? Number(page) : 1;
     const limitNumber = limit !== undefined ? Number(limit) : 20;
@@ -63,6 +75,7 @@ export class CatalogController {
       storeId,
       availableOnly: available === "1",
       sort: (sort as CatalogSort) ?? "popular",
+      freshDays: freshDaysNumber,
       page: Math.floor(pageNumber),
       limit: Math.floor(limitNumber),
     });

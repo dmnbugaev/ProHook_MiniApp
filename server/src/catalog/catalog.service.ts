@@ -37,6 +37,22 @@ const AVAILABILITY_RANK: Record<Availability, number> = {
   unavailable: 1,
 };
 
+/**
+ * Категории «без адреса магазина» (жидкости ICE FOX, шайбы, пластинки):
+ * наличие по точкам не показываем — товар заказывается в любом магазине
+ * сети и всегда помечается как доступный (правило заказчика).
+ */
+const NO_STORE_CATEGORY_NAMES: ReadonlySet<string> = new Set([
+  "ice fox",
+  "пластинки",
+  "шайбы",
+]);
+
+/** Нормализованные имена для сравнения категорий: «Шайбы» → «шайбы». */
+function normalizeCategoryName(name: string): string {
+  return name.toLowerCase().replace(/ё/g, "е").trim();
+}
+
 interface PreparedProduct {
   product: SeedProduct;
   haystack: string;
@@ -72,6 +88,8 @@ export class CatalogService implements OnModuleInit {
   private readonly childrenOf = new Map<string, string[]>();
   private readonly descendantsCache = new Map<string, Set<string>>();
   private readonly storeIds = new Set<string>();
+  /** Категории «без адреса магазина» вместе с потомками. */
+  private readonly noStoreCategoryIds = new Set<string>();
   /** Словарь слов каталога для подсказок «возможно, вы имели в виду». */
   private searchVocabulary: SuggestEntry[] = [];
 
@@ -94,6 +112,14 @@ export class CatalogService implements OnModuleInit {
       }
     }
     for (const store of this.seed.stores) this.storeIds.add(store.id);
+    for (const category of this.seed.categories) {
+      if (!NO_STORE_CATEGORY_NAMES.has(normalizeCategoryName(category.name))) {
+        continue;
+      }
+      for (const id of this.descendants(category.id)) {
+        this.noStoreCategoryIds.add(id);
+      }
+    }
     this.prepared = this.seed.products.map((product) => {
       const offers = product.offers ?? [];
       const positive = offers.filter((offer) => offer.price > 0);
@@ -186,6 +212,15 @@ export class CatalogService implements OnModuleInit {
     return this.byId.get(productId)?.product ?? null;
   }
 
+  /**
+   * Товар категории «без адреса магазина»: наличие по точкам не
+   * показывается, заказать можно в любом магазине сети.
+   */
+  noStoreAvailability(productId: string): boolean {
+    const categoryId = this.byId.get(productId)?.product.categoryId;
+    return categoryId !== undefined && this.noStoreCategoryIds.has(categoryId);
+  }
+
   /** Категория и все её потомки (родитель включает товары дочерних). */
   private descendants(categoryId: string): Set<string> {
     const cached = this.descendantsCache.get(categoryId);
@@ -210,6 +245,17 @@ export class CatalogService implements OnModuleInit {
     product: SeedProduct,
     storeId?: string,
   ): { price: number | null; availability: Availability } {
+    // Категории «без адреса магазина»: цена точки (если известна) или
+    // сетевой минимум, наличие всегда «В наличии» — точку не раскрываем.
+    if (this.noStoreCategoryIds.has(product.categoryId)) {
+      const prepared = this.byId.get(product.id);
+      const offer = storeId
+        ? product.offers.find((item) => item.storeId === storeId)
+        : undefined;
+      const price =
+        offer && offer.price > 0 ? offer.price : prepared?.minPrice ?? null;
+      return { price, availability: price !== null ? "available" : "unavailable" };
+    }
     if (storeId) {
       const offer = product.offers.find((item) => item.storeId === storeId);
       return {
@@ -246,6 +292,18 @@ export class CatalogService implements OnModuleInit {
     const variants = queryVariants(query.q ?? "");
     let pool = this.prepared;
 
+    if (query.freshDays !== undefined) {
+      // Витрина «Новинки»: только товары, появившиеся в каталоге за
+      // последние N дней. Дата появления — собственная история
+      // синхронизации (arrivedAt): правки старых товаров в МойСклад
+      // её не меняют, поэтому в новинках не всплывают.
+      const notBefore = Date.now() - query.freshDays * 86_400_000;
+      pool = pool.filter((item) => {
+        const arrived = Date.parse(item.product.arrivedAt ?? "");
+        return Number.isFinite(arrived) && arrived >= notBefore;
+      });
+    }
+
     if (categoryIds) {
       pool = pool.filter((item) => categoryIds?.has(item.product.categoryId));
     }
@@ -254,6 +312,8 @@ export class CatalogService implements OnModuleInit {
     }
     if (query.availableOnly) {
       pool = pool.filter((item) => {
+        // «Без адреса магазина» — всегда в выдаче: точка не показатель.
+        if (this.noStoreCategoryIds.has(item.product.categoryId)) return true;
         if (query.storeId) {
           const offer = item.product.offers.find(
             (entry) => entry.storeId === query.storeId,
@@ -263,8 +323,10 @@ export class CatalogService implements OnModuleInit {
         return item.availableStoresCount > 0;
       });
     } else if (query.storeId) {
-      // В выбранном магазине нулевая цена скрывает товар (правило сайта).
+      // В выбранном магазине нулевая цена скрывает товар (правило сайта) —
+      // кроме категорий «без адреса магазина»: они заказываются везде.
       pool = pool.filter((item) => {
+        if (this.noStoreCategoryIds.has(item.product.categoryId)) return true;
         const offer = item.product.offers.find(
           (entry) => entry.storeId === query.storeId,
         );
@@ -293,7 +355,13 @@ export class CatalogService implements OnModuleInit {
           return 0;
         }
         case "newest":
-          return b.product.publishedAt.localeCompare(a.product.publishedAt);
+          // Порядок по дате появления (история синхронизации); для сида
+          // без arrivedAt — прежний порядок по publishedAt. Тай-брейк —
+          // по дате публикации: пакетные поступления одного запуска
+          // показываются в стабильном порядке.
+          return (b.product.arrivedAt ?? b.product.publishedAt)
+            .localeCompare(a.product.arrivedAt ?? a.product.publishedAt) ||
+            b.product.publishedAt.localeCompare(a.product.publishedAt);
         case "name":
           return a.product.name.localeCompare(b.product.name, "ru");
         case "popular":
@@ -345,34 +413,39 @@ export class CatalogService implements OnModuleInit {
   }
 
   private effectivePrice(item: PreparedProduct, storeId?: string): number {
-    if (storeId) {
-      const offer = item.product.offers.find(
-        (entry) => entry.storeId === storeId,
-      );
-      return offer && offer.price > 0 ? offer.price : Number.MAX_SAFE_INTEGER;
+    // «Без адреса магазина»: сортировка по сетевой цене.
+    if (!storeId || this.noStoreCategoryIds.has(item.product.categoryId)) {
+      return item.minPrice ?? Number.MAX_SAFE_INTEGER;
     }
-    return item.minPrice ?? Number.MAX_SAFE_INTEGER;
+    const offer = item.product.offers.find(
+      (entry) => entry.storeId === storeId,
+    );
+    return offer && offer.price > 0 ? offer.price : Number.MAX_SAFE_INTEGER;
   }
 
   /** Ранг доступности для группировки: доступное — выше в выдаче. */
   private availabilityRank(item: PreparedProduct, storeId?: string): number {
-    if (storeId) {
-      const offer = item.product.offers.find(
-        (entry) => entry.storeId === storeId,
-      );
-      return offer ? AVAILABILITY_RANK[offer.availability] : 1;
+    // «Без адреса магазина»: ранг по сети, точка не показатель.
+    if (!storeId || this.noStoreCategoryIds.has(item.product.categoryId)) {
+      return item.availableStoresCount > 0
+        ? AVAILABILITY_RANK[item.bestAvailability]
+        : 1;
     }
-    return item.availableStoresCount > 0
-      ? AVAILABILITY_RANK[item.bestAvailability]
-      : 1;
+    const offer = item.product.offers.find(
+      (entry) => entry.storeId === storeId,
+    );
+    return offer ? AVAILABILITY_RANK[offer.availability] : 1;
   }
 
   private toListItem(
     product: SeedProduct,
     storeId?: string,
   ): ProductListItem {
+    const opaque = this.noStoreCategoryIds.has(product.categoryId);
     const offer = storeId ? this.offerForStore(product, storeId) : null;
     const prepared = this.byId.get(product.id);
+    const hasAnyPrice =
+      (offer?.price ?? prepared?.minPrice ?? null) !== null;
     return {
       id: product.id,
       slug: product.slug,
@@ -383,9 +456,15 @@ export class CatalogService implements OnModuleInit {
       agePublic: product.agePublic,
       minPrice: prepared?.minPrice ?? null,
       // Витринное наличие: точка важнее, без магазина — лучшее по сети.
-      availability:
-        offer?.availability ?? prepared?.bestAvailability ?? "unknown",
+      // Категории «без адреса магазина» всегда «В наличии» — точку не
+      // раскрываем (правило заказчика).
+      availability: opaque
+        ? hasAnyPrice
+          ? "available"
+          : "unavailable"
+        : offer?.availability ?? prepared?.bestAvailability ?? "unknown",
       offer,
+      noStoreAvailability: opaque,
       hasImage: (product.images ?? []).length > 0,
     };
   }

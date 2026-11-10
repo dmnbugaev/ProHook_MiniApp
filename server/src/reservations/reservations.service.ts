@@ -122,8 +122,11 @@ export class ReservationsService implements OnModuleInit {
       seen.add(productId);
       const product = this.catalog.findProductById(productId);
       if (!product) throw new BadRequestException("Товар не найден, обновите список");
-      const offer = product.offers.find((entry) => entry.storeId === store.id);
-      if (!offer || offer.price <= 0) {
+      // Цена и наличие точки; для категорий «без адреса магазина»
+      // (ICE FOX, шайбы, пластинки) offerForStore даёт цену точки либо
+      // сетевой минимум и всегда «В наличии» — заказать можно везде.
+      const offer = this.catalog.offerForStore(product, store.id);
+      if (offer.price === null || offer.price <= 0) {
         throw new BadRequestException(
           `«${product.name}» недоступен в выбранном магазине`,
         );

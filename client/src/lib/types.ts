@@ -13,6 +13,8 @@ export interface ProductListItemDto {
   /** Витринное наличие: оффер выбранного магазина или лучшее по сети. */
   availability: Availability;
   offer?: { price: number | null; availability: Availability } | null;
+  /** Категория «без адреса магазина»: наличие по точкам не показываем. */
+  noStoreAvailability?: boolean;
   hasImage: boolean;
 }
 
