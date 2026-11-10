@@ -288,6 +288,10 @@ h1 {
   transform: scale(0.98);
   border-color: var(--brand-ink);
 }
+/* Тёмная тема: рамка из текстового цвета, иначе плитки тонут в фоне. */
+:root.dark .category {
+  border-color: color-mix(in srgb, var(--tg-text) 14%, transparent);
+}
 .category-name {
   font-weight: 700;
   font-size: 14px;

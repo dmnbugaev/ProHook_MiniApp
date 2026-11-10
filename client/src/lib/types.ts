@@ -10,6 +10,8 @@ export interface ProductListItemDto {
   unit?: string;
   agePublic: boolean;
   minPrice: number | null;
+  /** Витринное наличие: оффер выбранного магазина или лучшее по сети. */
+  availability: Availability;
   offer?: { price: number | null; availability: Availability } | null;
   hasImage: boolean;
 }

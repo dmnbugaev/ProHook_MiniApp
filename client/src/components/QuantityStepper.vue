@@ -53,6 +53,9 @@ function step(delta: number, max: number, current: number): void {
   background: var(--tg-section);
   overflow: hidden;
 }
+:root.dark .stepper {
+  border-color: color-mix(in srgb, var(--tg-text) 16%, transparent);
+}
 .step {
   width: 36px;
   height: 36px;

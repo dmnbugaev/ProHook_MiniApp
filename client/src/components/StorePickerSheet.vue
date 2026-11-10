@@ -154,6 +154,14 @@ h3 {
   border-color: rgba(0, 0, 0, 0.85);
   box-shadow: var(--shadow-hard-sm);
 }
+/* Тёмная тема: рамка из текстового цвета, выбранному магазину — жёлтая. */
+:root.dark .store {
+  border-color: color-mix(in srgb, var(--tg-text) 14%, transparent);
+}
+:root.dark .store.active {
+  border-color: var(--brand-accent);
+  box-shadow: none;
+}
 .store-text {
   display: flex;
   flex-direction: column;

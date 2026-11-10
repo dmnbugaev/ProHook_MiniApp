@@ -210,6 +210,13 @@ button {
   font-weight: 700;
   box-shadow: var(--shadow-hard-sm);
 }
+/* Тёмная тема: сепаратор Telegram темнее фона — чипы тонут. */
+:root.dark .chip {
+  border-color: color-mix(in srgb, var(--tg-text) 18%, transparent);
+}
+:root.dark .card {
+  border-color: color-mix(in srgb, var(--tg-text) 12%, transparent);
+}
 
 /* Статусные бейджи с точкой-индикатором. */
 .badge {

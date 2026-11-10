@@ -34,18 +34,14 @@ const galleryIndex = ref(1);
 const galleryEl = ref<HTMLElement | null>(null);
 
 const availability = computed<Availability>(
-  () => product.value?.offer?.availability ?? "unknown",
+  () => product.value?.availability ?? "unknown",
 );
 const price = computed<number | null>(
   () => product.value?.offer?.price ?? product.value?.minPrice ?? null,
 );
-const priceFrom = computed(() => !product.value?.offer);
-const maxQuantity = computed(() =>
-  Math.min(
-    availabilityCap(availability.value),
-    selection.quantityOf(props.slug) > 0 ? 99 : 10,
-  ),
-);
+/** Точка не даёт цены — показываем сетевой минимум с «от». */
+const priceFrom = computed(() => !product.value?.offer?.price);
+const maxQuantity = computed(() => availabilityCap(availability.value));
 const inList = computed(() =>
   product.value ? selection.quantityOf(product.value.id) : 0,
 );
@@ -530,6 +526,14 @@ function storesWord(count: number): string {
 .specs dd:last-of-type {
   border-bottom: none;
 }
+/* Тёмная тема: рамки из текстового цвета, чтобы карточки не тонули. */
+:root.dark .specs {
+  border-color: color-mix(in srgb, var(--tg-text) 12%, transparent);
+}
+:root.dark .specs dt,
+:root.dark .specs dd {
+  border-bottom-color: color-mix(in srgb, var(--tg-text) 10%, transparent);
+}
 .offers {
   list-style: none;
   margin: 0;
@@ -548,6 +552,9 @@ function storesWord(count: number): string {
   padding: 11px 14px;
   font-size: 14px;
   box-shadow: var(--shadow-card);
+}
+:root.dark .offer {
+  border-color: color-mix(in srgb, var(--tg-text) 12%, transparent);
 }
 .offer.current {
   border: 1.5px solid var(--brand-ink);

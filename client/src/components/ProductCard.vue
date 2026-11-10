@@ -24,10 +24,8 @@ const selection = useSelection();
 const { haptic, hapticNotify } = useTelegram();
 
 const price = computed(() => props.product.offer?.price ?? props.product.minPrice);
-const priceFrom = computed(() => !props.product.offer);
-const availability = computed<Availability>(
-  () => props.product.offer?.availability ?? "unknown",
-);
+const priceFrom = computed(() => !props.product.offer?.price);
+const availability = computed<Availability>(() => props.product.availability);
 const soldOut = computed(() => availabilityCap(availability.value) === 0);
 const inList = computed(() => selection.quantityOf(props.product.id));
 
@@ -147,6 +145,10 @@ function hideImage(event: Event): void {
   overflow: hidden;
   background: var(--tg-bg-secondary);
   border: 1px solid var(--tg-separator);
+}
+/* В тёмной теме сепаратор Telegram почти чёрный — окно сливается с фоном. */
+:root.dark .visual {
+  border-color: color-mix(in srgb, var(--tg-text) 14%, transparent);
 }
 .photo {
   position: relative;
