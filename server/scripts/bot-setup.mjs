@@ -19,7 +19,6 @@ const WEBAPP_URL = process.env.WEBAPP_URL?.trim() ?? "";
 
 const COMMANDS = [
   { command: "start", description: "🛍 Каталог и резерв" },
-  { command: "promo", description: "🔥 Акции сети" },
   { command: "orders", description: "📝 Мои заявки" },
   { command: "help", description: "❓ Помощь" },
 ];
@@ -29,10 +28,9 @@ const PROFILE = {
   description:
     "🛍 Каталог сети ПроХук: цены и наличие по 30 магазинам Саратова, Энгельса и Москвы\n" +
     "📝 Резерв товара в вашем магазине\n" +
-    "🔥 Акции и уведомления о новинках\n" +
     "18+ · Продажа только в магазинах",
   shortDescription:
-    "Каталог, акции и резерв товаров сети ПроХук 🛍 18+",
+    "Каталог и резерв товаров сети ПроХук 🛍 18+",
 };
 
 async function main() {

@@ -15,8 +15,6 @@ import { STAFF_TELEGRAM, USER_TELEGRAM } from "../telegram/telegram-tokens";
 import { ReservationsService } from "../reservations/reservations.service";
 import { buildUserOrdersList } from "../reservations/reservations.telegram";
 import { CatalogService } from "../catalog/catalog.service";
-import { PromosService, type PromoDto } from "../promos/promos.service";
-import { SubscribersStore } from "./subscribers.store";
 import { config } from "../config/env";
 import { plain } from "../common/phone";
 import { escapeHtml } from "../common/markup";
@@ -29,7 +27,7 @@ const STAFF_ACTIONS: ReadonlySet<string> = new Set<StaffAction>([
 ]);
 
 /** Экраны бота: каждый — текст + кнопки, навигация правкой сообщения. */
-type Screen = "start" | "new" | "promo" | "orders" | "stores" | "help";
+type Screen = "start" | "new" | "orders" | "stores" | "help";
 
 interface RenderedScreen {
   text: string;
@@ -46,11 +44,11 @@ function esc(value: string): string {
 /**
  * Логика бота приложения @prohook_app_bot — витрина и диалог с
  * клиентами. Управление полностью кнопочное: сквозное меню (каталог,
- * новинки, акции, заявки, магазины) доступно из любого экрана; нажатия
- * кнопок меню правят то же сообщение, не засоряя чат. Подписка на
- * уведомления об акциях — кнопкой на экранах «Старт» и «Акции»
- * (рассылку ведёт PromoWatcherService). Кнопки статусов заявок
- * приходят от бота сайта (STAFF_TELEGRAM) и обрабатываются здесь же.
+ * новинки, заявки, магазины) доступно из любого экрана; нажатия
+ * кнопок меню правят то же сообщение, не засоряя чат. Акции в боте
+ * не показываем (решение заказчика) — события сети читайте в
+ * приложении. Кнопки статусов заявок приходят от бота сайта
+ * (STAFF_TELEGRAM) и обрабатываются здесь же.
  */
 @Injectable()
 export class UpdatesService implements OnModuleInit, OnModuleDestroy {
@@ -62,8 +60,6 @@ export class UpdatesService implements OnModuleInit, OnModuleDestroy {
     @Inject(STAFF_TELEGRAM) private readonly staffBot: TelegramClient,
     private readonly reservations: ReservationsService,
     private readonly catalog: CatalogService,
-    private readonly promos: PromosService,
-    private readonly subscribers: SubscribersStore,
   ) {}
 
   onModuleInit(): void {
@@ -141,11 +137,6 @@ export class UpdatesService implements OnModuleInit, OnModuleDestroy {
       case "/help":
         await this.showScreen(chatId, fromId, "help");
         return;
-      case "/promo":
-      case "/promos":
-      case "/акции":
-        await this.showScreen(chatId, fromId, "promo");
-        return;
       case "/new":
       case "/новинки":
         await this.showScreen(chatId, fromId, "new");
@@ -187,7 +178,7 @@ export class UpdatesService implements OnModuleInit, OnModuleDestroy {
     screen: Screen,
     firstName?: string,
   ): Promise<void> {
-    const rendered = await this.renderScreen(screen, chatId, userId, firstName);
+    const rendered = await this.renderScreen(screen, userId, firstName);
     await this.bot.sendMessage(chatId, rendered.text, {
       keyboard: rendered.keyboard,
       parseMode: rendered.parseMode,
@@ -202,33 +193,12 @@ export class UpdatesService implements OnModuleInit, OnModuleDestroy {
     if (config.webappUrl) {
       rows.push([{ text: "🛍 Каталог", web_app: { url: config.webappUrl } }]);
     }
-    rows.push([
-      { text: "🆕 Новинки", callback_data: "menu:new" },
-      { text: "🔥 Акции", callback_data: "menu:promo" },
-    ]);
+    rows.push([{ text: "🆕 Новинки", callback_data: "menu:new" }]);
     rows.push([
       { text: "📝 Мои заявки", callback_data: "menu:orders" },
       { text: "🏪 Магазины", callback_data: "menu:stores" },
     ]);
     return rows;
-  }
-
-  /** Кнопка подписки на уведомления об акциях (экран знает о себе). */
-  private async subscribeRow(
-    chatId: number,
-    screen: Screen,
-  ): Promise<InlineKeyboardButton[]> {
-    const subscribed = await this.subscribers.has(chatId);
-    const labels =
-      screen === "promo"
-        ? { on: "🔔 Присылать новые акции", off: "🔕 Отписаться от акций" }
-        : { on: "🔔 Уведомления об акциях", off: "🔕 Уведомления об акциях: вкл" };
-    return [
-      {
-        text: subscribed ? labels.off : labels.on,
-        callback_data: `sub:${subscribed ? "off" : "on"}:${screen}`,
-      },
-    ];
   }
 
   private productRows(
@@ -246,12 +216,10 @@ export class UpdatesService implements OnModuleInit, OnModuleDestroy {
 
   private async renderScreen(
     screen: Screen,
-    chatId: number,
     userId: number,
     firstName?: string,
   ): Promise<RenderedScreen> {
     const meta = this.catalog.meta();
-    const promos = this.promos.list().length;
 
     switch (screen) {
       case "start": {
@@ -263,23 +231,21 @@ export class UpdatesService implements OnModuleInit, OnModuleDestroy {
           `${meta.stores.length} ${plural(meta.stores.length, "точка", "точки", "точек")} — ${esc(joinCities(meta.cities.map((city) => city.name)))}.`,
           "",
           "В приложении:",
-          `🛍 Каталог — ${meta.productsTotal.toLocaleString("ru-RU")} товаров с ценами и наличием по магазинам`,
+          "🛍 Каталог — цены и наличие по магазинам",
           "📝 Резерв — соберите корзину, и мы отложим её к вашему визиту",
-          promos > 0 ? `🔥 Акции — сейчас активных предложений: ${promos}` : "🆕 Новинки — свежие поступления сети",
+          "🆕 Новинки — свежие поступления сети",
           "",
           "Статус заявки приходит прямо в этот чат.",
           "Продажа только в магазинах после проверки возраста · 18+",
         ].join("\n");
         const keyboard: InlineKeyboardButton[][] = [];
         if (config.webappUrl) {
-          keyboard.push([
-            { text: "🛍 Открыть каталог", web_app: { url: config.webappUrl } },
-          ]);
+          // Отдельной кнопки «Открыть каталог» не добавляем: меню ниже
+          // уже начинается с «Каталог» — кнопка не должна дублироваться.
           // Витринная тройка: фото + наличие — сразу к карточке товара.
           const top = this.catalog.query({ limit: 3, sort: "popular" }).items;
           keyboard.push(...this.productRows(top, "🔥"));
         }
-        keyboard.push(await this.subscribeRow(chatId, "start"));
         keyboard.push(...this.menuKeyboard());
         return { text, keyboard, parseMode: true };
       }
@@ -296,20 +262,6 @@ export class UpdatesService implements OnModuleInit, OnModuleDestroy {
           keyboard: [...this.productRows(newest, "•"), ...this.menuKeyboard()],
           parseMode: true,
         };
-      }
-
-      case "promo": {
-        const list = this.promos.list().slice(0, 5);
-        const text = formatPromos(list, meta.content.contacts.phone);
-        const keyboard: InlineKeyboardButton[][] = [];
-        if (config.webappUrl && list.length > 0) {
-          keyboard.push([
-            { text: "🛍 Открыть приложение", web_app: { url: config.webappUrl } },
-          ]);
-        }
-        keyboard.push(await this.subscribeRow(chatId, "promo"));
-        keyboard.push(...this.menuKeyboard());
-        return { text, keyboard, parseMode: true };
       }
 
       case "orders": {
@@ -344,7 +296,6 @@ export class UpdatesService implements OnModuleInit, OnModuleDestroy {
           "",
           "🛍 Каталог — все товары, цены и наличие",
           "🆕 Новинки — свежие поступления",
-          "🔥 Акции — предложения сети (можно подписаться на уведомления)",
           "📝 Мои заявки — статусы и отмена",
           "🏪 Магазины — адреса точек",
           "",
@@ -370,9 +321,7 @@ export class UpdatesService implements OnModuleInit, OnModuleDestroy {
       if (stores.length === 0) continue;
       lines.push(`<b>${esc(city.name)}</b>`);
       for (const store of stores) {
-        lines.push(
-          `• ${esc(store.name)}${store.address ? `, ${esc(store.address)}` : ""}`,
-        );
+        lines.push(`• ${esc(storeLine(store.name, store.address))}`);
       }
       lines.push("");
     }
@@ -413,44 +362,16 @@ export class UpdatesService implements OnModuleInit, OnModuleDestroy {
     const messageId = callback.message?.message_id;
 
     // Навигация по меню: правим то же сообщение — чат остаётся чистым.
-    const menuMatch = /^(?:menu|cmd):(start|new|promo|orders|stores|help)$/.exec(data);
+    const menuMatch = /^(?:menu|cmd):(start|new|orders|stores|help)$/.exec(data);
     if (menuMatch) {
       await this.bot.answerCallbackQuery(callback.id);
       const screen = menuMatch[1] as Screen;
       const rendered = await this.renderScreen(
         screen,
-        chatId,
         callback.from.id,
         callback.from.first_name,
       );
       await this.sendOrEdit(chatId, messageId, rendered);
-      return;
-    }
-    // Подписка на акции: переключаем и перерисовываем тот же экран,
-    // чтобы кнопка сразу показывала новое состояние.
-    const subMatch = /^sub:(on|off)(?::(start|promo))?$/.exec(data);
-    if (subMatch) {
-      const [, action, screen] = subMatch;
-      if (action === "on") {
-        await this.subscribers.add(callback.from.id);
-      } else {
-        await this.subscribers.remove(callback.from.id);
-      }
-      await this.bot.answerCallbackQuery(
-        callback.id,
-        action === "on"
-          ? "Готово! Будем писать о новых акциях 🔥"
-          : "Уведомления об акциях выключены",
-      );
-      if (screen) {
-        const rendered = await this.renderScreen(
-          screen as Screen,
-          chatId,
-          callback.from.id,
-          callback.from.first_name,
-        );
-        await this.sendOrEdit(chatId, messageId, rendered);
-      }
       return;
     }
     if (data.startsWith("resu:")) {
@@ -512,31 +433,39 @@ function trimButton(name: string): string {
   return clean.length > 36 ? `${clean.slice(0, 35)}…` : clean;
 }
 
-/** Акции: аккуратные карточки с разделителями и выделенными заголовками. */
-function formatPromos(promos: PromoDto[], phone: string): string {
-  if (promos.length === 0) {
-    return [
-      "🔥 <b>Акции ПроХук</b>",
-      "",
-      "Пока активных акций нет.",
-      "Подпишитесь уведомлением ниже — напишем, как только появится новая 🔥",
-    ].join("\n");
+/** Город-аббревиатура в имени точки («МСК.») — город уже в заголовке. */
+const CITY_PREFIX_TOKENS: ReadonlySet<string> = new Set(["мск"]);
+
+/** Значимые токены адреса: буквы (≥2), цифры отброшены («6е» → «е»). */
+function addressTokens(value: string, dropCityPrefix: boolean): Set<string> {
+  const tokens = new Set<string>();
+  for (const raw of value.toLowerCase().replace(/ё/g, "е").split(/[^\p{L}\p{N}]+/u)) {
+    const letters = raw.replace(/\d+/gu, "");
+    if (letters.length < 2) continue;
+    if (dropCityPrefix && CITY_PREFIX_TOKENS.has(letters)) continue;
+    tokens.add(letters);
   }
-  const blocks = promos.map((promo) =>
-    [
-      "──────────────",
-      promo.badge ? `🏷 <b>${esc(promo.badge)}</b>` : "",
-      `<b>${esc(promo.title)}</b>`,
-      ...(promo.text ? [esc(promo.text)] : []),
-    ]
-      .filter(Boolean)
-      .join("\n"),
-  );
-  return [
-    "🔥 <b>Акции ПроХук</b>",
-    "",
-    ...blocks.map((block) => `${block}\n`),
-    "Подробнее и товары по акциям — в приложении 👇",
-    ...(phone ? [`Вопросы: ${esc(phone)}`] : []),
-  ].join("\n");
+  return tokens;
+}
+
+/**
+ * Имя точки часто повторяет адрес («2 садовая 99» / «ул. 2-я Садовая, 99»).
+ * Если значимая часть имени целиком входит в адрес — имя избыточно.
+ * Ориентиры: «Вокзал» и «Ильинская площадь» остаются именами, уличные
+ * короткие имена схлопываются в адрес.
+ */
+function isNameRedundant(name: string, address: string): boolean {
+  const nameTokens = addressTokens(name, true);
+  if (nameTokens.size === 0) return true;
+  const addressSet = addressTokens(address, false);
+  for (const token of nameTokens) {
+    if (!addressSet.has(token)) return false;
+  }
+  return true;
+}
+
+/** Строка адреса точки без повтора: «ул. 2-я Садовая, 99». */
+function storeLine(name: string, address?: string): string {
+  if (!address) return name;
+  return isNameRedundant(name, address) ? address : `${name}, ${address}`;
 }

@@ -154,8 +154,4 @@ export const config = {
   get imagesCacheDir(): string {
     return str("IMAGES_CACHE_DIR", ".cache/product-images");
   },
-  /** Интервал проверки новых акций для рассылки подписчикам (мс). */
-  get promoWatchIntervalMs(): number {
-    return int("PROMO_WATCH_INTERVAL_MS", 5 * 60_000);
-  },
 } as const;
