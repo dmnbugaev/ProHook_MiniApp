@@ -115,6 +115,12 @@ export interface ProductListItem {
   unit?: string;
   agePublic: boolean;
   minPrice: number | null;
+  /**
+   * Наличие для витрины: оффер выбранного магазина, иначе лучшее по
+   * сети. «unavailable» без магазина — товара нет нигде; в точке без
+   * оффера — не продаётся именно там.
+   */
+  availability: Availability;
   /** Цена конкретного магазина, если запрос с storeId. */
   offer?: { price: number | null; availability: Availability } | null;
   /** Есть ли фотография (для превью в каталоге). */

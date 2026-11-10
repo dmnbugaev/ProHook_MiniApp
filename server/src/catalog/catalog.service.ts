@@ -214,7 +214,9 @@ export class CatalogService implements OnModuleInit {
       const offer = product.offers.find((item) => item.storeId === storeId);
       return {
         price: offer && offer.price > 0 ? offer.price : null,
-        availability: offer?.availability ?? "unknown",
+        // Оффера нет — товар в этой точке не продаётся вовсе, а не
+        // «уточняется»: карточка не должна пускть его в корзину.
+        availability: offer?.availability ?? "unavailable",
       };
     }
     const prepared = this.byId.get(product.id);
@@ -380,6 +382,9 @@ export class CatalogService implements OnModuleInit {
       unit: product.unit,
       agePublic: product.agePublic,
       minPrice: prepared?.minPrice ?? null,
+      // Витринное наличие: точка важнее, без магазина — лучшее по сети.
+      availability:
+        offer?.availability ?? prepared?.bestAvailability ?? "unknown",
       offer,
       hasImage: (product.images ?? []).length > 0,
     };
