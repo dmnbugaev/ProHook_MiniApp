@@ -24,6 +24,7 @@ import { config } from "../config/env";
           name: "user-bot",
           token: config.telegramBotToken,
           polling: config.telegramPolling,
+          apiUrl: config.telegramApiUrl || undefined,
           // Прод без polling: апдейты доставляются на вебхук; сервис
           // перерегистрирует его при каждом старте (см. registerWebhook).
           // Только не-dev: локальные запуски делят токен с продом и не
@@ -57,6 +58,7 @@ import { config } from "../config/env";
           name: "staff-bot",
           token,
           polling: config.staffPolling,
+          apiUrl: config.telegramApiUrl || undefined,
           ...(base && !config.staffPolling && !config.devMode
             ? {
                 webhookUrl: `${base}/telegram/staff/webhook`,

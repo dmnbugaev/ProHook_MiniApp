@@ -1,7 +1,7 @@
 import { Injectable, Logger, OnModuleDestroy } from "@nestjs/common";
 import { Subject } from "rxjs";
 import { Agent, request as httpsRequest } from "node:https";
-import { TLSSocket } from "node:tls";
+import { checkServerIdentity, TLSSocket } from "node:tls";
 
 export interface TelegramResponse<T> {
   ok: boolean;
@@ -52,6 +52,13 @@ export interface TelegramClientOptions {
   token: string;
   /** Long polling getUpdates (dev или приём кнопок без вебхука). */
   polling: boolean;
+  /**
+   * TCP-назначение Bot API вместо api.telegram.org:443 — например,
+   * https://127.0.0.1:9443 для локального конца SSH-туннеля, когда
+   * штатный iptables-редирект 127.0.0.2:443→9443 потерялся. SNI и
+   * проверка сертификата остаются против api.telegram.org.
+   */
+  apiUrl?: string;
   /**
    * Прод-режим без polling: полный URL вебхука (…/telegram/webhook).
    * Задаётся при запуске — регистрация самовосстанавливается после
@@ -122,8 +129,12 @@ export class TelegramService implements OnModuleDestroy {
   private readonly warmSockets = new WeakSet<TLSSocket>();
   private keepAliveTimer: NodeJS.Timeout | null = null;
 
+  /** TCP-назначение Bot API: туннель или сам api.telegram.org. */
+  private readonly apiTarget: { host: string; port: number };
+
   constructor(readonly options: TelegramClientOptions) {
     this.logger = new Logger(`Telegram:${options.name}`);
+    this.apiTarget = parseApiTarget(options.apiUrl);
   }
 
   /** Запуск после создания (вызывается фабрикой провайдера). */
@@ -266,10 +277,19 @@ export class TelegramService implements OnModuleDestroy {
       const body = JSON.stringify(payload);
       const request = httpsRequest(
         {
-          hostname: "api.telegram.org",
+          // TCP — в туннель (если задан), а SNI и проверка сертификата —
+          // всегда против настоящего api.telegram.org: туннель прозрачен.
+          hostname: this.apiTarget.host,
+          port: this.apiTarget.port,
+          servername: "api.telegram.org",
+          checkServerIdentity: (_host, cert) =>
+            checkServerIdentity("api.telegram.org", cert),
           path: `/bot${this.options.token}/${method}`,
           method: "POST",
           headers: {
+            // При подключении через туннель Host обязан остаться именем API,
+            // иначе Telegram отвечает редиректом.
+            Host: "api.telegram.org",
             "Content-Type": "application/json",
             "Content-Length": Buffer.byteLength(body),
           },
@@ -508,6 +528,19 @@ function delay(ms: number): Promise<void> {
     const timer = setTimeout(resolve, ms);
     timer.unref?.();
   });
+}
+
+/** https://127.0.0.1:9443 → {127.0.0.1, 9443}; пусто/мусор — оригинал. */
+function parseApiTarget(url?: string): { host: string; port: number } {
+  const direct = { host: "api.telegram.org", port: 443 };
+  if (!url) return direct;
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "https:" || !parsed.hostname) return direct;
+    return { host: parsed.hostname, port: Number(parsed.port) || 443 };
+  } catch {
+    return direct;
+  }
 }
 
 /** Сетевой уровень (таймаут/сброс/DNS/зависшее рукопожатие) — повтор уместен. */

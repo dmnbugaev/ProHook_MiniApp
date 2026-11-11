@@ -86,6 +86,14 @@ export const config = {
   get telegramPolling(): boolean {
     return bool("TELEGRAM_POLLING", true);
   },
+  /**
+   * TCP-адрес Bot API вместо api.telegram.org:443 (например, локальный
+   * конец SSH-туннеля https://127.0.0.1:9443) — страховка от пропавшего
+   * iptables-редиректа 127.0.0.2:443→9443. Пусто — прямое подключение.
+   */
+  get telegramApiUrl(): string {
+    return str("TELEGRAM_API_URL");
+  },
   /** Polling для бота сайта (кнопки заявок); на проде — вебхук. */
   get staffPolling(): boolean {
     return bool("TELEGRAM_STAFF_POLLING", true);
