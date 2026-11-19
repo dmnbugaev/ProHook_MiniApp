@@ -1,8 +1,11 @@
 # PROHOOK Mini App — Telegram-мини-приложение сети ПроХук
 
-Прод: **https://прохук.рф/app/** (VPS `vapeserver`, systemd-сервис
-`prohook-mini`, nginx location `/app/` рядом с сайтом). Бот
-@prohook_app_bot (вебхук + menu button) открывает приложение; заявки
+Прод: **https://miniapp.прохук.рф/** (VPS `vapeserver`, systemd-сервис
+`prohook-mini`). Субдомены `miniapp.прохук.рф` (приложение) и
+`api.прохук.рф` (API/вебхук) проксируют один NestJS :3007
+(`/etc/nginx/sites-available/prohook-subdomains`, сертификат один на
+оба имени); прежний путь **https://прохук.рф/app/** тоже жив. Бот
+@prohook_app_bot (polling + menu button) открывает приложение; заявки
 уходят сотрудникам ботом сайта @prohook_bunker_site_bot.
 
 ## Деплой и CI/CD
@@ -21,16 +24,17 @@ git push vapeserver main          # = деплой
 `/etc/systemd/system/prohook-mini.service` (User=prohook, EnvironmentFile
 `server/.env` — секреты только там, в git не попадают),
 `/etc/nginx/sites-available/prohook` (location `^~ /app/` → 127.0.0.1:3007),
+`/etc/nginx/sites-available/prohook-subdomains` (miniapp/api → 127.0.0.1:3007),
 `/etc/sudoers.d/prohook-mini-deploy` (NOPASSWD только для команд деплоя).
 
 Исходящий Telegram на VPS идёт через штатный SSH-туннель сайта
 (`prohook-telegram-relay`, myserver); входящие обновления ботов —
-вебхуками, от туннеля не зависят. Обновление бота после деплоя:
+long polling (вебхуки до VPS нестабильны). Обновление бота после деплоя:
 
 ```sh
 ssh vapeserver
 sudo -u prohook node /var/www/ProHookMiniApp/server/scripts/bot-setup.mjs \
-  https://xn--j1ahceql.xn--p1ai/app
+  https://miniapp.xn--j1ahceql.xn--p1ai
 ```
 
 Локальная разработка: `TELEGRAM_POLLING=1` в `server/.env` конфликтует
