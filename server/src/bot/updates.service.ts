@@ -251,12 +251,21 @@ export class UpdatesService implements OnModuleInit, OnModuleDestroy {
       }
 
       case "new": {
-        const newest = this.catalog.query({ limit: 5, sort: "newest" }).items;
-        const text = [
-          "🆕 <b>Новинки каталога</b>",
-          "",
-          "Свежие поступления сети — цены и наличие в карточке товара:",
-        ].join("\n");
+        // Как витрина на главной (HomeView): только позиции, появившиеся
+        // в каталоге за 30 дней (arrivedAt из истории синхронизации) —
+        // правки старых товаров в МойСклад сюда не попадают.
+        const newest = this.catalog.query({
+          limit: 5,
+          sort: "newest",
+          freshDays: 30,
+        }).items;
+        const text = newest.length
+          ? [
+              "🆕 <b>Новинки каталога</b>",
+              "",
+              "Свежие поступления сети — цены и наличие в карточке товара:",
+            ].join("\n")
+          : "🆕 <b>Новинки каталога</b>\n\nСвежих поступлений пока нет — загляните позже 👋";
         return {
           text,
           keyboard: [...this.productRows(newest, "•"), ...this.menuKeyboard()],
