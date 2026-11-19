@@ -357,11 +357,13 @@ export class CatalogService implements OnModuleInit {
         case "newest":
           // Порядок по дате появления (история синхронизации); для сида
           // без arrivedAt — прежний порядок по publishedAt. Тай-брейк —
-          // по дате публикации: пакетные поступления одного запуска
-          // показываются в стабильном порядке.
+          // по названию, как на сайте (repositories/catalog.ts): все
+          // поступления одного запуска синхронизации получают один штамп
+          // arrivedAt, и publishedAt (= updated из МойСклад) как
+          // тай-брейк поднимал бы отредактированный товар внутри партии.
           return (b.product.arrivedAt ?? b.product.publishedAt)
             .localeCompare(a.product.arrivedAt ?? a.product.publishedAt) ||
-            b.product.publishedAt.localeCompare(a.product.publishedAt);
+            a.product.name.localeCompare(b.product.name, "ru");
         case "name":
           return a.product.name.localeCompare(b.product.name, "ru");
         case "popular":
