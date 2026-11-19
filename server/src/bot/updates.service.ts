@@ -253,11 +253,13 @@ export class UpdatesService implements OnModuleInit, OnModuleDestroy {
       case "new": {
         // Как витрина на главной (HomeView): только позиции, появившиеся
         // в каталоге за 30 дней (arrivedAt из истории синхронизации) —
-        // правки старых товаров в МойСклад сюда не попадают.
+        // правки старых товаров в МойСклад сюда не попадают. Пять позиций
+        // выбираются случайно при каждом открытии (решение заказчика).
         const newest = this.catalog.query({
           limit: 5,
           sort: "newest",
           freshDays: 30,
+          shuffle: true,
         }).items;
         const text = newest.length
           ? [

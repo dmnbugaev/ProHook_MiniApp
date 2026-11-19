@@ -28,9 +28,11 @@ onMounted(async () => {
   try {
     // Витрина новинок: только позиции, появившиеся в каталоге за 30 дней
     // (arrivedAt из истории синхронизации). Правки старых товаров в
-    // МойСклад дату появления не меняют и сюда не попадают.
+    // МойСклад дату появления не меняют и сюда не попадают. shuffle —
+    // случайный отбор при каждом открытии: ротация поступлений, а не
+    // стабильный список (решение заказчика).
     const response = await api<{ items: ProductListItemDto[] }>(
-      "/api/products?sort=newest&freshDays=30&limit=10",
+      "/api/products?sort=newest&freshDays=30&shuffle=1&limit=10",
     );
     newest.value = response.items;
   } catch {

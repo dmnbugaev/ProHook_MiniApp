@@ -41,6 +41,7 @@ export class CatalogController {
     @Query("available") available?: string,
     @Query("sort") sort?: string,
     @Query("freshDays") freshDays?: string,
+    @Query("shuffle") shuffle?: string,
     @Query("page") page?: string,
     @Query("limit") limit?: string,
   ) {
@@ -76,6 +77,7 @@ export class CatalogController {
       availableOnly: available === "1",
       sort: (sort as CatalogSort) ?? "popular",
       freshDays: freshDaysNumber,
+      shuffle: shuffle === "1" || shuffle === "true",
       page: Math.floor(pageNumber),
       limit: Math.floor(limitNumber),
     });

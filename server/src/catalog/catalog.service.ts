@@ -53,6 +53,15 @@ function normalizeCategoryName(name: string): string {
   return name.toLowerCase().replace(/ё/g, "е").trim();
 }
 
+/** Fisher–Yates на месте; возвращает тот же массив для удобства. */
+function shuffled<T>(items: T[]): T[] {
+  for (let i = items.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [items[i], items[j]] = [items[j], items[i]];
+  }
+  return items;
+}
+
 interface PreparedProduct {
   product: SeedProduct;
   haystack: string;
@@ -334,7 +343,12 @@ export class CatalogService implements OnModuleInit {
       });
     }
 
-    const sorted = [...pool].sort((a, b) => {
+    const sorted = query.shuffle
+      ? // Витрина «Новинки»: случайный отбор при каждом запросе — ротация
+        // поступлений вместо стабильного списка (решение заказчика);
+        // пагинация с таким запросом не используется.
+        shuffled([...pool])
+      : [...pool].sort((a, b) => {
       // В первую очередь — то, что есть в наличии: ранг доступности
       // первичен, выбранная пользователем сортировка применяется внутри
       // групп наличия. Исключение — «новинки»: там чистый порядок по
