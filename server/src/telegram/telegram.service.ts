@@ -33,6 +33,8 @@ export interface TelegramUpdate {
     from?: TelegramBotUser;
     chat: { id: number; type: string };
     text?: string;
+    /** Контакт, приложенный вручную; user_id есть только у своего контакта. */
+    contact?: { phone_number: string; first_name?: string; user_id?: number };
   };
   callback_query?: {
     id: string;

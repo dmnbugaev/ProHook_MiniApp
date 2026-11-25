@@ -162,4 +162,23 @@ export const config = {
   get imagesCacheDir(): string {
     return str("IMAGES_CACHE_DIR", ".cache/product-images");
   },
+  /**
+   * Программа лояльности (Loyalty): служебные вызовы бота — статус карты
+   * и заявка на привязку. Витрины бонусов в боте нет (решение заказчика);
+   * не настроено — пункт меню не показывается, бот работает как раньше.
+   */
+  get loyaltyTenantSlug(): string {
+    return str("LOYALTY_TENANT_SLUG", "prohook");
+  },
+  get loyaltyApiUrl(): string {
+    return str("LOYALTY_API_URL").replace(/\/+$/, "");
+  },
+  /** Сервис-токен сети для Loyalty (X-Service-Token); по умолчанию — из .env сайта. */
+  get loyaltyServiceToken(): string {
+    return (
+      str("LOYALTY_SERVICE_TOKEN") ||
+      websiteEnv().get("WEBSITE_API_TOKEN_PROHOOK") ||
+      ""
+    );
+  },
 } as const;

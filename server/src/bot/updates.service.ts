@@ -19,6 +19,7 @@ import { config } from "../config/env";
 import { plain } from "../common/phone";
 import { escapeHtml } from "../common/markup";
 import type { StaffAction } from "../reservations/reservations.types";
+import { LoyaltyApiService } from "./loyalty-api.service";
 
 const STAFF_ACTIONS: ReadonlySet<string> = new Set<StaffAction>([
   "ready",
@@ -27,7 +28,10 @@ const STAFF_ACTIONS: ReadonlySet<string> = new Set<StaffAction>([
 ]);
 
 /** Экраны бота: каждый — текст + кнопки, навигация правкой сообщения. */
-type Screen = "start" | "new" | "orders" | "stores" | "help";
+type Screen = "start" | "new" | "orders" | "stores" | "help" | "card";
+
+/** Ждём телефон для привязки карты: chatId → до какого времени. */
+const PHONE_WAIT_MS = 10 * 60 * 1000;
 
 interface RenderedScreen {
   text: string;
@@ -49,17 +53,24 @@ function esc(value: string): string {
  * не показываем (решение заказчика) — события сети читайте в
  * приложении. Кнопки статусов заявок приходят от бота сайта
  * (STAFF_TELEGRAM) и обрабатываются здесь же.
+ *
+ * Карта лояльности — служебный блок (без витрины бонусов): статус
+ * привязки и заявка на привязку по телефону; коды подтверждения
+ * списаний приходят в этот чат.
  */
 @Injectable()
 export class UpdatesService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(UpdatesService.name);
   private subscriptions: Subscription[] = [];
+  /** Чаты, в которых ждём телефон для привязки карты. */
+  private readonly awaitingPhone = new Map<number, number>();
 
   constructor(
     @Inject(USER_TELEGRAM) private readonly bot: TelegramClient,
     @Inject(STAFF_TELEGRAM) private readonly staffBot: TelegramClient,
     private readonly reservations: ReservationsService,
     private readonly catalog: CatalogService,
+    private readonly loyalty: LoyaltyApiService,
   ) {}
 
   onModuleInit(): void {
@@ -92,8 +103,19 @@ export class UpdatesService implements OnModuleInit, OnModuleDestroy {
         return;
       }
       const message = update.message;
-      if (!message?.text || !message.from) return;
-      await this.handleMessage(message.chat.id, message.from.id, message.from.first_name, message.text);
+      if (!message || !message.from) return;
+      // Свой контакт вручную — как ответ на просьбу прислать телефон.
+      if (message.contact && message.contact.user_id === message.from.id) {
+        await this.handleBindingPhone(
+          message.chat.id,
+          message.from.id,
+          message.from.username,
+          message.contact.phone_number,
+        );
+        return;
+      }
+      if (!message.text) return;
+      await this.handleMessage(message.chat.id, message.from.id, message.from.username, message.from.first_name, message.text);
     } catch (error) {
       this.logger.error(
         `Ошибка обработки апдейта ${update.update_id}: ${
@@ -123,6 +145,7 @@ export class UpdatesService implements OnModuleInit, OnModuleDestroy {
   private async handleMessage(
     chatId: number,
     fromId: number,
+    username: string | undefined,
     firstName: string | undefined,
     text: string,
   ): Promise<void> {
@@ -150,13 +173,22 @@ export class UpdatesService implements OnModuleInit, OnModuleDestroy {
       case "/заявки":
         await this.showScreen(chatId, fromId, "orders");
         return;
+      case "/card":
+      case "/карта":
+        await this.showScreen(chatId, fromId, "card");
+        return;
       default:
         if (command.startsWith("/")) {
+          this.awaitingPhone.delete(chatId);
           await this.bot.sendMessage(
             chatId,
             "Не знаю такую команду — пользуйтесь кнопками ниже 👇",
             { keyboard: this.menuKeyboard() },
           );
+          return;
+        }
+        if (this.phoneWaitActive(chatId)) {
+          await this.handleBindingPhone(chatId, fromId, username, trimmed);
           return;
         }
         await this.bot.sendMessage(
@@ -166,6 +198,81 @@ export class UpdatesService implements OnModuleInit, OnModuleDestroy {
             "",
             "Каталог, цены и наличие — в приложении, кнопкой ниже.",
           ].join("\n"),
+          { keyboard: this.menuKeyboard() },
+        );
+    }
+  }
+
+  // ------------------------------------------------------------ Привязка карты
+
+  private phoneWaitActive(chatId: number): boolean {
+    const until = this.awaitingPhone.get(chatId);
+    if (until === undefined) return false;
+    if (until <= Date.now()) {
+      this.awaitingPhone.delete(chatId);
+      return false;
+    }
+    return true;
+  }
+
+  /** Заявка на привязку карты по присланному телефону. */
+  private async handleBindingPhone(
+    chatId: number,
+    fromId: number,
+    username: string | undefined,
+    phoneInput: string,
+  ): Promise<void> {
+    const digits = phoneInput.replace(/[^\d+]/g, "");
+    if (!/^\+?\d{10,15}$/.test(digits)) {
+      await this.bot.sendMessage(
+        chatId,
+        [
+          "Не похоже на номер телефона — пришлите его одним сообщением,",
+          "например 89001234567. Любая кнопка меню отменяет ввод.",
+        ].join("\n"),
+        { keyboard: this.menuKeyboard() },
+      );
+      return;
+    }
+    this.awaitingPhone.delete(chatId);
+    const outcome = await this.loyalty.requestBinding(fromId, username, digits);
+    switch (outcome.kind) {
+      case "pending":
+        await this.bot.sendMessage(
+          chatId,
+          [
+            "✅ Заявка на привязку карты отправлена.",
+            "",
+            `Код заявки: <b>${esc(outcome.pairingCode)}</b>`,
+            "",
+            "Назовите его на кассе — сотрудник подтвердит привязку лично.",
+            "После подтверждения коды списания бонусов будут приходить в этот чат.",
+          ].join("\n"),
+          { keyboard: this.menuKeyboard(), parseMode: true },
+        );
+        return;
+      case "already_bound":
+        await this.showScreen(chatId, fromId, "card");
+        return;
+      case "conflict":
+        await this.bot.sendMessage(
+          chatId,
+          "К этому счёту уже привязан другой Telegram-аккаунт — обратитесь на кассу.",
+          { keyboard: this.menuKeyboard() },
+        );
+        return;
+      case "invalid_phone":
+        await this.bot.sendMessage(
+          chatId,
+          "Сервис не принял номер — проверьте его и пришлите ещё раз одним сообщением.",
+          { keyboard: this.menuKeyboard() },
+        );
+        return;
+      case "error":
+      default:
+        await this.bot.sendMessage(
+          chatId,
+          "Сервис карты временно недоступен — попробуйте позже.",
           { keyboard: this.menuKeyboard() },
         );
     }
@@ -198,6 +305,9 @@ export class UpdatesService implements OnModuleInit, OnModuleDestroy {
       { text: "📝 Мои заявки", callback_data: "menu:orders" },
       { text: "🏪 Магазины", callback_data: "menu:stores" },
     ]);
+    if (this.loyalty.configured) {
+      rows.push([{ text: "💳 Карта Лоя", callback_data: "menu:card" }]);
+    }
     return rows;
   }
 
@@ -236,6 +346,11 @@ export class UpdatesService implements OnModuleInit, OnModuleDestroy {
           "🆕 Новинки — свежие поступления сети",
           "",
           "Статус заявки приходит прямо в этот чат.",
+          ...(this.loyalty.configured
+            ? [
+                "💳 Карта Лоя — баллы сети и коды подтверждения списаний, кнопка ниже.",
+              ]
+            : []),
           "Продажа только в магазинах после проверки возраста · 18+",
         ].join("\n");
         const keyboard: InlineKeyboardButton[][] = [];
@@ -299,6 +414,54 @@ export class UpdatesService implements OnModuleInit, OnModuleDestroy {
         return { text: this.storesText(), keyboard: this.menuKeyboard(), parseMode: true };
       }
 
+      case "card": {
+        const status = await this.loyalty.cardStatus(userId);
+        switch (status.kind) {
+          case "bound": {
+            const name = [status.lastName, status.firstName].filter(Boolean).join(" ");
+            const text = [
+              "💳 <b>Карта Лоя привязана</b>",
+              name ? `Участник: ${esc(name)}` : "",
+              `Телефон: ${esc(plain(status.phone))}`,
+              "",
+              "Коды подтверждения списания бонусов приходят в этот чат.",
+              "Баланс и история — в приложении и на кассе.",
+            ]
+              .filter(Boolean)
+              .join("\n");
+            return { text, keyboard: this.menuKeyboard(), parseMode: true };
+          }
+          case "not_bound": {
+            const text = [
+              "💳 <b>Карта Лоя</b>",
+              "",
+              "Бонусная карта пока не привязана к этому Telegram.",
+              "Нажмите «Привязать карту» и пришлите номер телефона —",
+              "сотрудник подтвердит привязку на кассе.",
+              "",
+              "После привязки коды подтверждения списаний будут приходить сюда.",
+            ].join("\n");
+            return {
+              text,
+              keyboard: [
+                [{ text: "💳 Привязать карту", callback_data: "loy:bind" }],
+                ...this.menuKeyboard(),
+              ],
+              parseMode: true,
+            };
+          }
+          case "unavailable":
+          default:
+            return {
+              text:
+                status.reason === "not-configured"
+                  ? "Сервис карты подключается — скоро здесь появится привязка."
+                  : "Не удалось получить статус карты — попробуйте позже.",
+              keyboard: this.menuKeyboard(),
+            };
+        }
+      }
+
       case "help":
       default: {
         const phone = meta.content.contacts.phone;
@@ -309,6 +472,7 @@ export class UpdatesService implements OnModuleInit, OnModuleDestroy {
           "🆕 Новинки — свежие поступления",
           "📝 Мои заявки — статусы и отмена",
           "🏪 Магазины — адреса точек",
+          ...(this.loyalty.configured ? ["💳 Карта Лоя — привязка и коды подтверждения"] : []),
           "",
           "<b>Как сделать резерв</b>",
           "1) Откройте каталог и выберите магазин",
@@ -373,9 +537,10 @@ export class UpdatesService implements OnModuleInit, OnModuleDestroy {
     const messageId = callback.message?.message_id;
 
     // Навигация по меню: правим то же сообщение — чат остаётся чистым.
-    const menuMatch = /^(?:menu|cmd):(start|new|orders|stores|help)$/.exec(data);
+    const menuMatch = /^(?:menu|cmd):(start|new|orders|stores|help|card)$/.exec(data);
     if (menuMatch) {
       await this.bot.answerCallbackQuery(callback.id);
+      this.awaitingPhone.delete(chatId); // навигация отменяет ввод телефона
       const screen = menuMatch[1] as Screen;
       const rendered = await this.renderScreen(
         screen,
@@ -383,6 +548,20 @@ export class UpdatesService implements OnModuleInit, OnModuleDestroy {
         callback.from.first_name,
       );
       await this.sendOrEdit(chatId, messageId, rendered);
+      return;
+    }
+    if (data === "loy:bind") {
+      await this.bot.answerCallbackQuery(callback.id);
+      this.awaitingPhone.set(chatId, Date.now() + PHONE_WAIT_MS);
+      await this.bot.sendMessage(
+        chatId,
+        [
+          "Пришлите номер телефона одним сообщением —",
+          "например 89001234567, или приложите свой контакт 📎.",
+          "Любая кнопка меню отменяет ввод.",
+        ].join("\n"),
+        { keyboard: this.menuKeyboard() },
+      );
       return;
     }
     if (data.startsWith("resu:")) {
