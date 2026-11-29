@@ -10,6 +10,7 @@ import { track } from "@/lib/events";
 import AppHeader from "@/components/AppHeader.vue";
 import BottomNav from "@/components/BottomNav.vue";
 import AgeGate from "@/components/AgeGate.vue";
+import ConsentGate from "@/components/ConsentGate.vue";
 import AppIcon from "@/components/AppIcon.vue";
 
 const route = useRoute();
@@ -95,6 +96,7 @@ function reload(): void {
       :selection-count="selection.count.value"
     />
     <AgeGate v-if="!confirmed" />
+    <ConsentGate />
   </div>
 </template>
 

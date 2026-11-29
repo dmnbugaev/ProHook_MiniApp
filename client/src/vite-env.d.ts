@@ -83,3 +83,8 @@ interface TgWebApp {
 interface Window {
   Telegram?: { WebApp: TgWebApp };
 }
+
+interface ImportMetaEnv {
+  /** Управление счётчиком Метрики: auto (по умолчанию) | 0 | 1. */
+  readonly VITE_METRIKA_ENABLED?: string;
+}
