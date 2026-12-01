@@ -187,8 +187,8 @@ export class UpdatesService implements OnModuleInit, OnModuleDestroy {
     await this.bot.sendMessage(
       chatId,
       purpose === "login"
-        ? "Нажмите кнопку — номер уйдёт на сайт Прохук, и код входа придёт в этот чат."
-        : "Нажмите кнопку — номер уйдёт на сайт Прохук, и код сброса пароля придёт в этот чат.",
+        ? "Нажмите кнопку, чтобы подтвердить вход через этот Telegram, — код придёт в этот чат."
+        : "Нажмите кнопку, чтобы подтвердить сброс пароля, — код придёт в этот чат.",
       {
         replyKeyboard: [
           [{ text: "📱 Поделиться номером", request_contact: true }],
