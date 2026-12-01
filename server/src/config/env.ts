@@ -191,11 +191,15 @@ export const config = {
   get telegramLinkSecret(): string {
     return str("TELEGRAM_LINK_SECRET");
   },
-  /** Базовый URL сайта для внутренних вызовов (punycode-канон). */
+  /**
+   * Базовый URL сайта для внутренних вызовов. Приложение сайта с
+   * миграции 29.11.2026 живёт на web.прохук.рф (apex — лендинг),
+   * поэтому дефолт — web.-хост.
+   */
   get siteApiUrl(): string {
-    return str("PROHOOK_SITE_API_URL", "https://xn--j1ahceql.xn--p1ai").replace(
-      /\/+$/,
-      "",
-    );
+    return str(
+      "PROHOOK_SITE_API_URL",
+      "https://web.xn--j1ahceql.xn--p1ai",
+    ).replace(/\/+$/, "");
   },
 } as const;
