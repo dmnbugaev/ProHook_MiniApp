@@ -181,4 +181,21 @@ export const config = {
       ""
     );
   },
+  /**
+   * Двухфакторная аутентификация сайта (решение владельца 30.11.2026):
+   * /start link-<токен> из deep-link сайта подтверждает привязку Telegram
+   * на https://<сайт>/api/internal/telegram/link. Секрет ДОЛЖЕН совпадать
+   * с TELEGRAM_LINK_SECRET в .env сайта; не задан — deep-link отвечает
+   * пользователю, что привязка временно недоступна.
+   */
+  get telegramLinkSecret(): string {
+    return str("TELEGRAM_LINK_SECRET");
+  },
+  /** Базовый URL сайта для внутренних вызовов (punycode-канон). */
+  get siteApiUrl(): string {
+    return str("PROHOOK_SITE_API_URL", "https://xn--j1ahceql.xn--p1ai").replace(
+      /\/+$/,
+      "",
+    );
+  },
 } as const;

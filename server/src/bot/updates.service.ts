@@ -142,6 +142,79 @@ export class UpdatesService implements OnModuleInit, OnModuleDestroy {
 
   // ---------------------------------------------------------------- Команды
 
+  /**
+   * Подтверждение deep-link сайта: токен из /start link-<токен> передаётся
+   * на сайт (/api/internal/telegram/link) с общим секретом
+   * TELEGRAM_LINK_SECRET; сайт привязывает chat_id к аккаунту и возвращает
+   * текст для пользователя. Сайт отправляет коды входа в этот чат сам
+   * (sendMessage тем же токеном бота) — здесь только подтверждение.
+   */
+  private async handleAuthLink(
+    chatId: number,
+    username: string | undefined,
+    firstName: string | undefined,
+    token: string,
+  ): Promise<void> {
+    const keyboard = { keyboard: this.menuKeyboard() };
+    const secret = config.telegramLinkSecret;
+    if (!secret) {
+      await this.bot.sendMessage(
+        chatId,
+        "Привязка аккаунта временно недоступна — попробуйте позже.",
+        keyboard,
+      );
+      return;
+    }
+    if (!/^[A-Za-z0-9_-]{16,64}$/.test(token)) {
+      await this.bot.sendMessage(
+        chatId,
+        "Не понял ссылку. Запросите привязку заново на сайте.",
+        keyboard,
+      );
+      return;
+    }
+    try {
+      const response = await fetch(
+        `${config.siteApiUrl}/api/internal/telegram/link`,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-service-token": secret,
+          },
+          body: JSON.stringify({
+            code: token,
+            chatId: String(chatId),
+            username: username ?? "",
+            firstName: firstName ?? "",
+          }),
+          signal: AbortSignal.timeout(15000),
+        },
+      );
+      const payload = (await response.json().catch(() => null)) as {
+        ok?: boolean;
+        message?: string;
+      } | null;
+      const message =
+        payload?.message ??
+        (response.ok
+          ? "Готово — вернитесь на сайт."
+          : "Сайт не смог обработать привязку — попробуйте позже.");
+      await this.bot.sendMessage(chatId, message, keyboard);
+    } catch (error) {
+      this.logger.error(
+        `Привязка Telegram не прошла: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+      await this.bot.sendMessage(
+        chatId,
+        "Сайт не ответил — попробуйте привязать ещё раз через минуту.",
+        keyboard,
+      );
+    }
+  }
+
   private async handleMessage(
     chatId: number,
     fromId: number,
@@ -151,7 +224,16 @@ export class UpdatesService implements OnModuleInit, OnModuleDestroy {
   ): Promise<void> {
     const trimmed = text.trim();
     // /start@prohook_app_bot → /start
-    const command = trimmed.split(/\s+/)[0].split("@")[0].toLowerCase();
+    const [commandWord, payload] = trimmed.split(/\s+/);
+    const command = (commandWord ?? "").split("@")[0].toLowerCase();
+
+    // Deep-link сайта: t.me/prohook_app_bot?start=link-<токен> — привязка
+    // Telegram к аккаунту сайта для кодов входа/восстановления
+    // (двухфакторная аутентификация, решение владельца 30.11.2026).
+    if (command === "/start" && payload?.startsWith("link-")) {
+      await this.handleAuthLink(chatId, username, firstName, payload.slice(5));
+      return;
+    }
 
     switch (command) {
       case "/start":
