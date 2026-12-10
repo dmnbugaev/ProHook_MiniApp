@@ -1,6 +1,13 @@
-import { Injectable, Logger, OnModuleInit } from "@nestjs/common";
+import {
+  Injectable,
+  Logger,
+  OnModuleDestroy,
+  OnModuleInit,
+} from "@nestjs/common";
 import { existsSync, readFileSync } from "node:fs";
+import { readFile, stat } from "node:fs/promises";
 import { resolve } from "node:path";
+import { config } from "../config/env";
 import {
   matchesQuery,
   normalizeText,
@@ -22,6 +29,11 @@ import type {
 } from "./catalog.types";
 
 const SEED_PATH = resolve(process.cwd(), "data/catalog-seed.json");
+const STOCK_SOURCE_PATH = resolve(
+  process.cwd(),
+  config.webroot,
+  ".cache/moysklad/catalog.json",
+);
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 50;
 const AVAILABLE_SET: ReadonlySet<Availability> = new Set([
@@ -70,6 +82,15 @@ interface PreparedProduct {
   availableStoresCount: number;
 }
 
+interface StockSourceSnapshot {
+  stockUpdatedAt?: number;
+  products: {
+    id: string;
+    offers?: { storeId: string; price: number; availability: Availability }[];
+  }[];
+  stockDetail?: Record<string, Record<string, number>>;
+}
+
 /** Страница выдачи каталога; при нуле результатов — подсказки поиска. */
 export interface ProductsPage {
   items: ProductListItem[];
@@ -81,14 +102,18 @@ export interface ProductsPage {
 
 /**
  * Каталог на основе снимка МойСклад, подготовленного скриптом
- * sync-catalog.mjs из данных сайта ПроХук. Загружается один раз при
- * старте; изображения намеренно не публикуются (юридическое правило
+ * sync-catalog.mjs из данных сайта ПроХук. Ассортимент загружается при
+ * старте, цены и остатки периодически обновляются из живого снимка сайта;
+ * изображения намеренно не публикуются (юридическое правило
  * сайта: фотографии ассортимента 18+ только после проверки возраста).
  */
 @Injectable()
-export class CatalogService implements OnModuleInit {
+export class CatalogService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(CatalogService.name);
   private seed: SeedFile | null = null;
+  private stockRefreshTimer?: NodeJS.Timeout;
+  private stockRefresh: Promise<void> | null = null;
+  private stockSourceMtimeMs: number | null = null;
   private prepared: PreparedProduct[] = [];
   private readonly bySlug = new Map<string, PreparedProduct>();
   private readonly byId = new Map<string, PreparedProduct>();
@@ -103,14 +128,104 @@ export class CatalogService implements OnModuleInit {
   private searchVocabulary: SuggestEntry[] = [];
 
   onModuleInit(): void {
+    this.loadSeed();
+    void this.ensureStockFresh().catch((error: unknown) => {
+      this.logStockRefreshFailure(error);
+    });
+    this.stockRefreshTimer = setInterval(() => {
+      void this.ensureStockFresh().catch((error: unknown) => {
+        this.logStockRefreshFailure(error);
+      });
+    }, config.catalogStockRefreshMs);
+    this.stockRefreshTimer.unref();
+  }
+
+  onModuleDestroy(): void {
+    if (this.stockRefreshTimer) clearInterval(this.stockRefreshTimer);
+  }
+
+  /** Перед резервом остаток всегда сверяется с последним снимком сайта. */
+  async ensureStockFresh(): Promise<void> {
+    if (this.stockRefresh) return this.stockRefresh;
+    const task = this.refreshStock();
+    this.stockRefresh = task;
+    try {
+      await task;
+    } finally {
+      if (this.stockRefresh === task) this.stockRefresh = null;
+    }
+  }
+
+  private async refreshStock(): Promise<void> {
+    const sourceStat = await stat(STOCK_SOURCE_PATH);
+    if (sourceStat.mtimeMs === this.stockSourceMtimeMs) return;
+    const source = JSON.parse(
+      await readFile(STOCK_SOURCE_PATH, "utf8"),
+    ) as StockSourceSnapshot;
+    if (!Array.isArray(source.products)) {
+      throw new Error("Снимок сайта не содержит список товаров");
+    }
+    if (!this.seed) throw new Error("Базовый каталог мини-приложения не загружен");
+
+    const sourceById = new Map(
+      source.products.map((product) => [product.id, product]),
+    );
+    const products = this.seed.products.map((product) => {
+      if (product.id.startsWith("manual-")) return product;
+      const fresh = sourceById.get(product.id);
+      if (!fresh) return { ...product, offers: [] };
+      return {
+        ...product,
+        offers: (fresh.offers ?? [])
+          .filter((offer) => offer.price > 0)
+          .map((offer) => ({
+            storeId: offer.storeId,
+            price: offer.price,
+            availability: offer.availability,
+          })),
+      };
+    });
+    const stockDetail: NonNullable<SeedFile["stockDetail"]> = {};
+    for (const product of products) {
+      const byStore = source.stockDetail?.[product.id];
+      if (byStore) stockDetail[product.id] = byStore;
+    }
+    this.seed = {
+      ...this.seed,
+      products,
+      stockDetail,
+      stockUpdatedAt: source.stockUpdatedAt
+        ? new Date(source.stockUpdatedAt).toISOString()
+        : new Date(sourceStat.mtimeMs).toISOString(),
+    };
+    this.rebuild();
+    this.stockSourceMtimeMs = sourceStat.mtimeMs;
+  }
+
+  private loadSeed(): void {
     if (!existsSync(SEED_PATH)) {
       this.logger.error(
         `Не найден ${SEED_PATH}. Выполните: npm run -w server sync:catalog`,
       );
       return;
     }
-    const started = Date.now();
     this.seed = JSON.parse(readFileSync(SEED_PATH, "utf8")) as SeedFile;
+    this.rebuild();
+  }
+
+  private rebuild(): void {
+    if (!this.seed) return;
+    const started = Date.now();
+    this.prepared = [];
+    this.bySlug.clear();
+    this.byId.clear();
+    this.categoriesById.clear();
+    this.categoriesBySlug.clear();
+    this.childrenOf.clear();
+    this.descendantsCache.clear();
+    this.storeIds.clear();
+    this.noStoreCategoryIds.clear();
+    this.searchVocabulary = [];
     for (const category of this.seed.categories) {
       this.categoriesById.set(category.id, category);
       this.categoriesBySlug.set(category.slug, category);
@@ -167,6 +282,14 @@ export class CatalogService implements OnModuleInit {
     );
   }
 
+  private logStockRefreshFailure(error: unknown): void {
+    this.logger.error(
+      `Не удалось обновить остатки из ${STOCK_SOURCE_PATH}: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+  }
+
   /** Слова названий (3+ буквы) с частотой — база нечёткого поиска. */
   private buildSearchVocabulary(): void {
     const counts = new Map<string, SuggestEntry>();
@@ -219,6 +342,15 @@ export class CatalogService implements OnModuleInit {
 
   findProductById(productId: string): SeedProduct | null {
     return this.byId.get(productId)?.product ?? null;
+  }
+
+  /** Точный свободный остаток; null — в снимке есть только бакет наличия. */
+  availableQuantity(productId: string, storeId: string): number | null {
+    if (this.noStoreAvailability(productId)) return null;
+    const quantity = this.seed?.stockDetail?.[productId]?.[storeId];
+    return typeof quantity === "number" && Number.isFinite(quantity)
+      ? Math.max(0, Math.floor(quantity))
+      : null;
   }
 
   /**

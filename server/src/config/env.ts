@@ -147,6 +147,9 @@ export const config = {
   get webroot(): string {
     return str("PROHOOK_WEBROOT", "../../ProHook_WebSite");
   },
+  get catalogStockRefreshMs(): number {
+    return Math.max(10_000, int("CATALOG_STOCK_REFRESH_MS", 60_000));
+  },
   get reservationsDataDir(): string {
     return str("RESERVATIONS_DATA_DIR", ".data");
   },

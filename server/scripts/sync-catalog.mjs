@@ -293,6 +293,15 @@ async function main() {
     version: 1,
     source: "moysklad-snapshot via ProHook_WebSite",
     updatedAt: snapshot.updatedAt ? new Date(snapshot.updatedAt).toISOString() : new Date().toISOString(),
+    stockUpdatedAt: snapshot.stockUpdatedAt
+      ? new Date(snapshot.stockUpdatedAt).toISOString()
+      : undefined,
+    stockDetail: Object.fromEntries(
+      products.flatMap((product) => {
+        const byStore = snapshot.stockDetail?.[product.id];
+        return byStore ? [[product.id, byStore]] : [];
+      }),
+    ),
     cities,
     stores,
     categories: kept,

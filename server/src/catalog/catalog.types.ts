@@ -90,6 +90,9 @@ export interface SeedFile {
   version: 1;
   source: string;
   updatedAt: string;
+  stockUpdatedAt?: string;
+  /** Точные остатки stock − reserve; только серверная проверка резерва. */
+  stockDetail?: Record<string, Record<string, number>>;
   cities: { id: string; name: string }[];
   stores: SeedStore[];
   categories: SeedCategory[];

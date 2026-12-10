@@ -1,4 +1,11 @@
-import { BadRequestException, Inject, Injectable, Logger, OnModuleInit } from "@nestjs/common";
+import {
+  BadRequestException,
+  Inject,
+  Injectable,
+  Logger,
+  OnModuleInit,
+  ServiceUnavailableException,
+} from "@nestjs/common";
 import { STAFF_TELEGRAM, USER_TELEGRAM } from "../telegram/telegram-tokens";
 import type { TelegramClient } from "../telegram/telegram-tokens";
 import { CatalogService } from "../catalog/catalog.service";
@@ -98,6 +105,18 @@ export class ReservationsService implements OnModuleInit {
     if (input?.consent !== true || input?.consentTelegram !== true) {
       throw new BadRequestException("Необходимо подтвердить оба согласия");
     }
+    try {
+      await this.catalog.ensureStockFresh();
+    } catch (error) {
+      this.logger.error(
+        `Заявка остановлена: остатки недоступны — ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+      throw new ServiceUnavailableException(
+        "Не удалось проверить актуальное наличие. Повторите попытку через минуту.",
+      );
+    }
     const store = this.catalog.findStore(String(input?.storeId ?? ""));
     if (!store) throw new BadRequestException("Выберите магазин");
 
@@ -132,7 +151,10 @@ export class ReservationsService implements OnModuleInit {
           `«${product.name}» недоступен в выбранном магазине`,
         );
       }
-      const cap = availabilityCap(offer.availability);
+      const exact = this.catalog.availableQuantity(product.id, store.id);
+      const cap = exact === null
+        ? availabilityCap(offer.availability)
+        : Math.min(exact, RESERVATION_LIMITS.maxItemQuantity);
       if (quantity > cap) {
         throw new BadRequestException(
           cap === 0
