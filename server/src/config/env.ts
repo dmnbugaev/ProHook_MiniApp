@@ -150,6 +150,19 @@ export const config = {
   get reservationsDataDir(): string {
     return str("RESERVATIONS_DATA_DIR", ".data");
   },
+  /** Общий с сайтом счётчик дневных номеров заявок. */
+  get reservationDailyCounterPath(): string {
+    const explicit = str("RESERVATION_DAILY_COUNTER_PATH");
+    if (explicit) return resolve(process.cwd(), explicit);
+    const websiteDataDir =
+      websiteEnv().get("RESERVATION_DATA_DIR") || ".data/reservations";
+    return resolve(
+      process.cwd(),
+      str("PROHOOK_WEBROOT", "../../ProHook_WebSite"),
+      websiteDataDir,
+      "daily-counter.json",
+    );
+  },
   /**
    * Токен МойСклад из .env проекта сайта — только серверное окружение,
    * для загрузки фотографий товаров (как это делает сайт). В клиент
